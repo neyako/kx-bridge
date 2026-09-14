@@ -1,0 +1,22 @@
+.env
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+releases/
+
+!kx-bridge.spec
+
+# Laufzeit-Daten und Drucker-Credentials — nie committen
+config/config.ini
+config/*.ini
+!config/config.ini.example
+data/
+
+!data/orca_filaments.json
+.runner-token
+
+# Dev-only Dateien — nicht ins öffentliche Repo
+CLAUDE.md
+release.sh
