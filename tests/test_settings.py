@@ -17,8 +17,10 @@ async def test_settings_get_returns_200(client):
 async def test_settings_get_schema(client):
     c, _ = client
     data = await (await c.get("/api/settings")).json()
-    for key in ("printer_ip", "mqtt_port", "username", "password", "device_id", "mode_id"):
+    for key in ("printer_ip", "mqtt_port", "device_id", "mode_id"):
         assert key in data
+    assert "password" not in data
+    assert "username" not in data
 
 
 @pytest.mark.asyncio

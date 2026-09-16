@@ -46,7 +46,13 @@ import tempfile
 import time
 import threading
 import html
-from urllib.parse import quote
+import shutil
+import mmap
+import math
+import hmac
+import socket
+import ipaddress
+from urllib.parse import quote, urlsplit
 
 # For PyInstaller binaries everything sits next to sys.executable, otherwise next to __file__
 _BASE = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
@@ -134,6 +140,28 @@ logging.basicConfig(level=logging.INFO,
                     format="[%(asctime)s] %(levelname)-5s %(name)s: %(message)s",
                     datefmt="%H:%M:%S")
 log = logging.getLogger("bridge")
+
+
+def _validate_local_url(value: str, field: str) -> str:
+    """Allow only HTTP(S) endpoints on local/private networks.
+
+    The bridge intentionally supports LAN smart plugs and local Spoolman;
+    rejecting public destinations prevents those settings becoming SSRF
+    proxies when the dashboard is exposed accidentally.
+    """
+    value = (value or "").strip()
+    if not value:
+        return ""
+    parsed = urlsplit(value)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError(f"{field} must be a local http(s) URL")
+    try:
+        addresses = {ipaddress.ip_address(item[4][0]) for item in socket.getaddrinfo(parsed.hostname, parsed.port, type=socket.SOCK_STREAM)}
+    except OSError as exc:
+        raise ValueError(f"{field} host cannot be resolved") from exc
+    if not addresses or not all(addr.is_private or addr.is_loopback or addr.is_link_local for addr in addresses):
+        raise ValueError(f"{field} must resolve to a private/local address")
+    return value
 # aiohttp logs one INFO line per HTTP request (access log) — with 2s frontend
 # polling that drowns out the bridge's own logs by default. Toggleable at
 # runtime via the verbose_http_log setting (see handle_api_settings_post).
@@ -279,7 +307,7 @@ def _extract_thumbnail(data: bytes) -> str:
             return ""
         start = data.find(b"\n", start) + 1
         end = data.find(end_marker, start)
-        if end == -1:
+        if end == -1 or end - start > 1024 * 1024:
             return ""
         lines = data[start:end].split(b"\n")
         b64 = b"".join(
@@ -339,7 +367,7 @@ def _extract_filament_info(data: bytes) -> list[dict]:
     total_paints = max(len(colors), len(materials), paint_count_hint)
     if tool_filament_order:
       total_paints = max(total_paints, max(tool_filament_order))
-    if total_paints <= 0:
+    if not 0 < total_paints <= 64:
       return []
 
     # Keep full paint list visible; mark paints referenced by Orca tool order as used.
@@ -379,13 +407,63 @@ def _extract_filament_info(data: bytes) -> list[dict]:
     return []
 
 
+def _replace_update_files(downloaded: list[tuple[pathlib.Path, bytes]]) -> None:
+    """Stage the whole update and restore replaced files on an install error."""
+    staging = pathlib.Path(tempfile.mkdtemp(prefix=".kx-update-", dir=downloaded[0][0].parent))
+    replaced = []
+    cleanup = True
+    try:
+        for index, (path, content) in enumerate(downloaded):
+            staged = staging / str(index)
+            staged.write_bytes(content)
+            if path.exists():
+                shutil.copy2(path, staging / f"{index}.bak")
+                shutil.copymode(path, staged)
+        for index, (path, _) in enumerate(downloaded):
+            os.replace(staging / str(index), path)
+            replaced.append((index, path))
+    except BaseException:
+        for index, path in reversed(replaced):
+            backup = staging / f"{index}.bak"
+            try:
+                if backup.exists():
+                    os.replace(backup, path)
+                else:
+                    path.unlink(missing_ok=True)
+            except OSError:
+                cleanup = False
+                log.error("Update rollback failed for %s; backups retained in %s", path, staging)
+        raise
+    finally:
+        if cleanup:
+            shutil.rmtree(staging)
+
+
+def _printable_filename(value: str) -> str:
+    if (not isinstance(value, str) or not value or len(value.encode("utf-8")) > 240
+            or any(ord(c) < 32 or c in '/\\"' for c in value)
+            or not value.lower().endswith((".gcode", ".bgcode"))):
+        raise ValueError("filename must be a plain .gcode or .bgcode name without path separators")
+    return value
+
+
+def _number(value, name: str, low: float, high: float, integer: bool = True):
+    try:
+        result = float(value)
+    except (TypeError, ValueError, OverflowError):
+        raise web.HTTPBadRequest(text=f"{name} must be a number")
+    if not math.isfinite(result) or not low <= result <= high or (integer and result != int(result)):
+        raise web.HTTPBadRequest(text=f"{name} must be between {low} and {high}" + (" (integer)" if integer else ""))
+    return int(result) if integer else result
+
+
 class GCodeStore:
     """Persistenter GCode-Store pro Bridge-Instanz (SQLite)."""
 
     def __init__(self, data_dir: str):
         os.makedirs(data_dir, exist_ok=True)
         self._gcode_dir = os.path.join(data_dir, "gcodes")
-        os.makedirs(self._gcode_dir, exist_ok=True)
+        os.makedirs(os.path.join(self._gcode_dir, ".objects"), exist_ok=True)
         db_path = os.path.join(data_dir, "kx-bridge.db")
         self._conn = sqlite3.connect(db_path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
@@ -448,27 +526,67 @@ class GCodeStore:
             except Exception:
                 pass
 
-    def save_file(self, file_id: str, filename: str, data: bytes,
+    def save_file(self, file_id: str, filename: str, data: bytes | None = None,
                   est_time_sec: int = 0, thumbnail_b64: str = "",
                   gcode_filaments: list | None = None,
                   web_unverified: bool = False,
                   layer_height: float = 0.0,
-                  first_layer_height: float = 0.0) -> str:
-        """Saves a GCode file to disk and DB. Returns the path."""
-        safe_name = os.path.basename(filename)
-        path = os.path.join(self._gcode_dir, safe_name)
-        with open(path, "wb") as f:
-            f.write(data)
+                  first_layer_height: float = 0.0,
+                  source_path: str | None = None) -> str:
+        """Store one immutable content object and return its disk path.
+
+        File IDs are content hashes. Re-uploading content keeps its existing
+        name; a different object with the same name gets a unique public name.
+        """
+        filename = _printable_filename(filename)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", file_id):
+            raise ValueError("invalid file id")
+        size = os.path.getsize(source_path) if source_path else len(data)
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        # ponytail: serialize the short local store transaction; per-object locks
+        # only if simultaneous uploads make disk writes a measured bottleneck.
         with self._lock:
-            filaments_json = json.dumps(gcode_filaments) if gcode_filaments else None
-            self._conn.execute(
-                """INSERT OR REPLACE INTO gcode_files
-                   (id, filename, path, size_bytes, uploaded_at, thumbnail_b64, est_print_time_sec, gcode_filaments, web_unverified, layer_height, first_layer_height)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-                (file_id, filename, path, len(data), now, thumbnail_b64 or None, est_time_sec or None, filaments_json, 1 if web_unverified else 0, layer_height or None, first_layer_height or None)
-            )
-            self._conn.commit()
+            existing = self._conn.execute("SELECT * FROM gcode_files WHERE id=?", (file_id,)).fetchone()
+            if existing:
+                return existing["path"]
+            stem, ext = os.path.splitext(filename)
+            if self._conn.execute("SELECT 1 FROM gcode_files WHERE filename=?", (filename,)).fetchone():
+                filename = f"{stem[:100]}-{file_id}{ext}"
+                suffix = 1
+                while self._conn.execute("SELECT 1 FROM gcode_files WHERE filename=?", (filename,)).fetchone():
+                    filename = f"{stem[:100]}-{file_id}-{suffix}{ext}"
+                    suffix += 1
+            path = os.path.join(self._gcode_dir, ".objects", file_id + ext.lower())
+            fd, tmp = tempfile.mkstemp(prefix=".upload-", dir=self._gcode_dir)
+            try:
+                with os.fdopen(fd, "wb") as dest:
+                    if source_path:
+                        with open(source_path, "rb") as source:
+                            shutil.copyfileobj(source, dest, 64 * 1024)
+                    else:
+                        dest.write(data)
+                    dest.flush()
+                    os.fsync(dest.fileno())
+                os.replace(tmp, path)
+                self._conn.execute(
+                    """INSERT INTO gcode_files
+                       (id, filename, path, size_bytes, uploaded_at, thumbnail_b64,
+                        est_print_time_sec, gcode_filaments, web_unverified,
+                        layer_height, first_layer_height)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                    (file_id, filename, path, size, now, thumbnail_b64 or None,
+                     est_time_sec or None, json.dumps(gcode_filaments) if gcode_filaments else None,
+                     int(web_unverified), layer_height or None, first_layer_height or None),
+                )
+                self._conn.commit()
+            except BaseException:
+                self._conn.rollback()
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
+                # A failed DB insert must not leave a downloadable orphan.
+                if os.path.exists(path):
+                    os.unlink(path)
+                raise
         return path
 
     def list_files(self) -> list:
@@ -524,14 +642,18 @@ class GCodeStore:
         return cur.rowcount > 0
 
     def delete_file(self, file_id: str) -> bool:
-        row = self.get_file(file_id)
-        if not row:
-            return False
-        try:
-            os.remove(row["path"])
-        except OSError:
-            pass
         with self._lock:
+            row = self._conn.execute("SELECT * FROM gcode_files WHERE id=?", (file_id,)).fetchone()
+            if not row:
+                return False
+            shared = self._conn.execute(
+                "SELECT 1 FROM gcode_files WHERE path=? AND id<>? LIMIT 1", (row["path"], file_id)
+            ).fetchone()
+            if not shared:
+                try:
+                    os.remove(row["path"])
+                except FileNotFoundError:
+                    pass
             self._conn.execute("DELETE FROM gcode_files WHERE id=?", (file_id,))
             self._conn.commit()
         return True
@@ -969,7 +1091,7 @@ class SpoolmanClient:
 
     def _req(self, method: str, path: str, **kwargs):
         import requests
-        r = requests.request(method, f"{self.server_url}{path}", timeout=5, **kwargs)
+        r = requests.request(method, f"{self.server_url}{path}", timeout=5, allow_redirects=False, **kwargs)
         r.raise_for_status()
         return r.json()
 
@@ -1067,6 +1189,8 @@ class KobraXBridge:
         self._head_tools_model: int = -1
         self._filament_mode: str = "toolhead"
         self._last_uploaded_file: str = ""
+        self._transfer_lock = asyncio.Lock()
+        self._file_request_lock = threading.Lock()
         # Pending waiters for a specific file/report `action` (e.g. "listLocal",
         # "deleteBatch"). publish()'s own return value for these actions is just
         # a generic immediate ACK skeleton (code=0, all fields empty) - the real
@@ -1107,6 +1231,11 @@ class KobraXBridge:
 
         # Spoolman filament tracking
         _sm_url = (getattr(args, "spoolman_server", "") or "").strip()
+        try:
+            _sm_url = _validate_local_url(_sm_url, "spoolman_server")
+        except ValueError as exc:
+            log.warning("Spoolman disabled: %s", exc)
+            _sm_url = ""
         self._spoolman: SpoolmanClient | None = (
             SpoolmanClient(_sm_url, getattr(args, "spoolman_sync_rate", 0))
             if _sm_url else None
@@ -1661,14 +1790,18 @@ class KobraXBridge:
         """
         event = threading.Event()
         waiter = {"event": event, "result": None}
-        self._file_action_waiters[action] = waiter
+        with self._file_request_lock:
+            if action in self._file_action_waiters:
+                raise RuntimeError(f"Another {action} request is pending")
+            self._file_action_waiters[action] = waiter
         try:
             send_fn()
             event.wait(timeout)
             return waiter["result"]
         finally:
-            if self._file_action_waiters.get(action) is waiter:
-                del self._file_action_waiters[action]
+            with self._file_request_lock:
+                if self._file_action_waiters.get(action) is waiter:
+                    del self._file_action_waiters[action]
 
     def _on_buried(self, payload: dict):
         """buried/report - the printer's own analytics event, fired once per
@@ -1700,10 +1833,11 @@ class KobraXBridge:
         # thumbnail payload of their own, so this doesn't interfere with the
         # handling below.
         action = payload.get("action") or ""
-        waiter = self._file_action_waiters.get(action)
-        if waiter is not None:
-            waiter["result"] = payload
-            waiter["event"].set()
+        with self._file_request_lock:
+            waiter = self._file_action_waiters.get(action)
+            if waiter is not None:
+                waiter["result"] = payload
+                waiter["event"].set()
 
         d = payload.get("data") or {}
         details = d.get("file_details") or {}
@@ -2599,7 +2733,13 @@ class KobraXBridge:
     # notify_status_update - otherwise Mobileraker's
     # ConfigFile.parse (expensive + strict) runs on every status tick and the app
     # hangs/crashes on refresh (Issue #48).
-    _STATIC_STATUS_OBJECTS = ("configfile", "webhooks", "heaters", "history")
+    _STATIC_STATUS_OBJECTS = ("configfile", "heaters", "history")
+
+    def _printer_connected(self) -> bool:
+        return bool(self.client.is_connected()) and self._state.get("kobra_state") != "offline"
+
+    def _klippy_state(self) -> str:
+        return "ready" if self._printer_connected() else "disconnected"
 
     def _push_status_update(self):
         if not self.ws_clients:
@@ -2612,9 +2752,15 @@ class KobraXBridge:
             "params": [live, time.time()],
         }
         text = json.dumps(msg)
+        connected = self._printer_connected()
+        changed = getattr(self, "_last_pushed_connection", None) != connected
+        self._last_pushed_connection = connected
         dead = set()
-        for ws in self.ws_clients:
+        for ws in list(self.ws_clients):
             try:
+                if changed:
+                    notification = "notify_klippy_ready" if connected else "notify_klippy_disconnected"
+                    asyncio.run_coroutine_threadsafe(ws.send_json({"jsonrpc": "2.0", "method": notification, "params": []}), ws._loop)
                 asyncio.run_coroutine_threadsafe(ws.send_str(text), ws._loop)
             except Exception:
                 dead.add(ws)
@@ -2770,8 +2916,8 @@ class KobraXBridge:
                 "available_monitors": [],
             },
             "webhooks": {
-                "state":         "ready",
-                "state_message": "Printer is ready",
+                "state":         self._klippy_state(),
+                "state_message": "Printer is ready" if self._printer_connected() else "Printer is offline",
             },
             # speed_factor: 1=silent(0.5) / 2=standard(1.0) / 3=high(1.3) / 4=ultra(1.5)
             # Estimate the current Z height for Obico from curr_layer + layer heights
@@ -2913,9 +3059,8 @@ class KobraXBridge:
     # -------------------------------------------------------------------------
 
     _CORS = {
-        "Access-Control-Allow-Origin":  "*",
         "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type",
+        "Access-Control-Allow-Headers": "Content-Type, X-Api-Key",
     }
 
     def _json_cors(self, data, status=200):
@@ -3388,8 +3533,8 @@ class KobraXBridge:
         return ""
 
     async def handle_kx_history(self, request):
-        limit  = int(request.rel_url.query.get("limit", 50))
-        offset = int(request.rel_url.query.get("offset", 0))
+        limit  = _number(request.rel_url.query.get("limit", 50), "limit", 1, 1000)
+        offset = _number(request.rel_url.query.get("offset", 0), "offset", 0, 2147483647)
         jobs   = self._store.list_jobs(limit=limit, offset=offset)
         return self._json_cors({"result": jobs})
 
@@ -3554,8 +3699,12 @@ class KobraXBridge:
         if not url:
             return self._json_cors({"error": f"no power_{action}_url configured"}, status=400)
         try:
+            _validate_local_url(url, f"power_{action}_url")
+        except ValueError as exc:
+            return self._json_cors({"error": str(exc)}, status=400)
+        try:
             async with aiohttp.ClientSession() as session:
-                async with session.get(url, timeout=aiohttp.ClientTimeout(total=5)) as resp:
+                async with session.get(url, timeout=aiohttp.ClientTimeout(total=5), allow_redirects=False) as resp:
                     ok = resp.status == 200
         except Exception as e:
             return self._json_cors({"error": f"power switch unreachable: {e}"}, status=502)
@@ -3576,8 +3725,12 @@ class KobraXBridge:
         if not url:
             return self._json_cors({"error": "no power_status_url configured"}, status=400)
         try:
+            _validate_local_url(url, "power_status_url")
+        except ValueError as exc:
+            return self._json_cors({"error": str(exc)}, status=400)
+        try:
             async with aiohttp.ClientSession() as session:
-                async with session.get(url, timeout=aiohttp.ClientTimeout(total=5)) as resp:
+                async with session.get(url, timeout=aiohttp.ClientTimeout(total=5), allow_redirects=False) as resp:
                     text = await resp.text()
         except Exception as e:
             return self._json_cors({"error": f"power switch unreachable: {e}"}, status=502)
@@ -3631,15 +3784,15 @@ class KobraXBridge:
             # No dialog -> all occupied slots as with a normal upload print
             ams_box_mapping = self._build_auto_ams_box_mapping()
 
-        auto_leveling = int(body.get("auto_leveling", getattr(self._args, "auto_leveling", 1)))
+        auto_leveling = _number(body.get("auto_leveling", getattr(self._args, "auto_leveling", 1)), "auto_leveling", 0, 1)
         filename = gcode_file["filename"]
         file_path = gcode_file["path"]
 
         # Serve the file via the internal serve endpoint
-        url = f"http://localhost:{self._args.port}/serve/{os.path.basename(file_path)}"
+        url = self._serve_url(request, file_path)
 
         payload = self._build_print_payload(
-            filename, url, "", gcode_file.get("size_bytes", 0),
+            filename, url, gcode_file["id"], gcode_file.get("size_bytes", 0),
             ams_box_mapping=ams_box_mapping,
             auto_leveling=auto_leveling,
             excluded_objects=excluded_objects,
@@ -3649,7 +3802,7 @@ class KobraXBridge:
         log.info(f"KX store print start: {filename}  ams={len(ams_box_mapping)} slots  assignments={bool(assignments)}  excluded={len(excluded_objects)}")
         loop = asyncio.get_event_loop()
         result = await loop.run_in_executor(
-            None, lambda: self.client.publish("print", "start", payload, timeout=15.0)
+            None, lambda: self._send_print(payload)
         )
         if result is None:
             return self._json_cors({"error": "no response from printer"}, status=504)
@@ -3674,8 +3827,8 @@ class KobraXBridge:
     async def handle_server_info(self, request):
         return web.json_response({
             "result": {
-                "klippy_connected": True,
-                "klippy_state":     "ready",
+                "klippy_connected": self._printer_connected(),
+                "klippy_state":     self._klippy_state(),
                 "components":       ["file_manager", "job_state", "virtual_sdcard"],
                 "failed_components":[],
                 "registered_directories": ["gcodes"],
@@ -3691,8 +3844,8 @@ class KobraXBridge:
         s = self._state
         return web.json_response({
             "result": {
-                "state":           "ready",
-                "state_message":   "Printer is ready",
+                "state":           self._klippy_state(),
+                "state_message":   "Printer is ready" if self._printer_connected() else "Printer is offline",
                 "hostname":        "kobrax-bridge",
                 "klipper_path":    "/home/pi/klipper",
                 "python_path":     "/home/pi/klippy-env/bin/python",
@@ -3858,7 +4011,7 @@ class KobraXBridge:
 
         moonraker-obico only uses the last element (limit=1, order=desc)."""
         try:
-            limit = int(request.rel_url.query.get("limit", "50"))
+            limit = _number(request.rel_url.query.get("limit", "50"), "limit", 1, 1000)
         except ValueError:
             limit = 50
         try:
@@ -3935,130 +4088,138 @@ class KobraXBridge:
         })
 
     async def handle_file_upload(self, request):
-        log.info(f"Upload-Request: {request.method} {request.path_qs}  CT={request.headers.get('Content-Type','')[:60]}")
-        ct = request.headers.get("Content-Type", "")
-        if "multipart" not in ct:
-            return web.json_response({"error": "expected multipart"}, status=400)
-        auto_print = False
-        web_upload = False
-        reader = await request.multipart()
-        file_data = None
-        remote_filename = self._last_uploaded_file or "upload.gcode"
-
-        async for part in reader:
-            if part.name in ("file", "gcode", "upload_file"):
-                remote_filename = part.filename or remote_filename
-                file_data = await part.read()
-                log.info(f"Multipart-Feld '{part.name}': {remote_filename} ({len(file_data)} bytes)")
-            elif part.name == "path":
-                val = (await part.read()).decode("utf-8", errors="replace").strip()
-                if val:
-                    remote_filename = val
-            elif part.name == "print":
-                val = (await part.read()).decode("utf-8", errors="replace").strip().lower()
-                auto_print = val == "true"
-            elif part.name == "web_upload":
-                val = (await part.read()).decode("utf-8", errors="replace").strip().lower()
-                web_upload = val == "true"
-            else:
-                log.debug(f"Unbekanntes Multipart-Feld: {part.name}")
-
-        if not file_data:
-            return web.json_response({"error": "no file received"}, status=400)
-
-        # Only allow printable files (Issue #59) - the Kobra X accepts
-        # only .gcode and .bgcode; .3mf uploads are not processed by the
-        # printer and are therefore rejected (Issue #59, @gangoke).
-        _allowed_ext = (".gcode", ".bgcode")
-        _fn_lower = (remote_filename or "").lower()
-        if not _fn_lower.endswith(_allowed_ext):
-            log.warning(f"Upload rejected (not GCode): {remote_filename}")
-            return web.json_response(
-                {"error": f"only GCode files allowed ({', '.join(_allowed_ext)})"},
-                status=400,
-            )
-
-        file_md5   = hashlib.md5(file_data).hexdigest()
-        file_size  = len(file_data)
-
-        # Read slicer time estimate + thumbnail from GCode
-        est_time = _parse_gcode_estimated_time(file_data)
-        self._state["slicer_time"] = est_time
-        thumbnail_b64 = _extract_thumbnail(file_data)
-        gcode_filaments = _extract_filament_info(file_data)
-        layer_h, first_h = _parse_gcode_layer_heights(file_data)
-        self._state["layer_height"] = layer_h
-        self._state["first_layer_height"] = first_h
-
-        # Persist the file in the GCode store
-        self._store.save_file(
-            file_id=file_md5,
-            filename=remote_filename,
-            data=file_data,
-            est_time_sec=est_time,
-            thumbnail_b64=thumbnail_b64,
-            gcode_filaments=gcode_filaments or None,
-            web_unverified=web_upload,
-            layer_height=layer_h,
-            first_layer_height=first_h,
-        )
-        serve_path = os.path.join(self._serve_dir_path, os.path.basename(remote_filename))
-        del file_data  # free RAM
-
-        self._last_uploaded_file = remote_filename
-        log.info(f"Upload: {remote_filename} ({file_size} bytes) md5={file_md5} -> store + printer")
-
-        # Upload the file to the printer via HTTP (serve_path is already on disk)
-        upload_url = self._state.get("upload_url") or None
-        loop = asyncio.get_event_loop()
-        try:
-            result = await loop.run_in_executor(
-                None, self.client.upload_gcode, serve_path, remote_filename, upload_url
-            )
-        except Exception as e:
-            log.error(f"Upload failed: {e}")
-            return web.json_response({"error": str(e)}, status=500)
-
-        log.info(f"Upload successful: {result}")
-
-        # Start the print with the full payload (incl. serve URL + md5 + size)
-        serve_url = f"http://{request.host}/serve/{remote_filename}"
-
-        # print=true in the multipart form (Moonraker) or query string -> start print
-        # print=false or missing -> upload only
-        if not auto_print:
-            auto_print = request.rel_url.query.get("print", "false").lower() == "true"
-
-        # Always request the thumbnail (printer responds async with file/report)
-        self._thumbnail_b64 = ""
-        self.client.publish("file", "fileDetails", {"root": "local", "filename": remote_filename}, timeout=0)
-
-        self._state["last_upload_url"]  = serve_url
-        self._state["last_upload_md5"]  = file_md5
-        self._state["last_upload_size"] = file_size
-
-        if auto_print:
-            mismatch = self._check_filament_mismatch(gcode_filaments)
-            if mismatch:
-                log.info(f"Upload+print blocked - filament mismatch: {mismatch}")
-                self._state["file_ready"] = remote_filename
-                self._state["filament_mismatch"] = mismatch
-                return self._octoprint_upload_response(
-                    request, remote_filename,
-                    extra={"filament_mismatch": True, "mismatch_details": mismatch},
-                )
-            log.info(f"Upload+Print (print=true): {remote_filename}")
-            self._state["file_ready"] = ""
-            loop = asyncio.get_event_loop()
-            loop.run_in_executor(None, lambda: self._start_print(remote_filename, serve_url, file_md5, file_size, gcode_filaments=gcode_filaments))
-        else:
-            log.info(f"Upload only (print=false): {remote_filename}")
-            self._state["file_ready"] = remote_filename
-
-        return self._octoprint_upload_response(request, remote_filename)
+        if "multipart" not in request.content_type:
+            raise web.HTTPBadRequest(text="expected multipart")
+        async with self._transfer_lock:
+            return await self._receive_upload(request)
 
     @staticmethod
-    def _octoprint_upload_response(request, remote_filename: str, extra: dict | None = None):
+    async def _transfer_step(func, *args, **kwargs):
+        # A cancelled HTTP task must not remove a file still used by a worker
+        # or release the transfer lock while that worker is sending to the printer.
+        task = asyncio.create_task(asyncio.to_thread(func, *args, **kwargs))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            try:
+                await task
+            except Exception:
+                pass
+            raise
+
+    async def _receive_upload(self, request):
+        limit = max(1, min(4096, getattr(self._args, "max_upload_mb", getattr(env_loader, "MAX_UPLOAD_MB", 256)))) * 1024 * 1024
+        filename = "upload.gcode"
+        file_size = 0
+        digest = hashlib.md5()
+        auto_print = request.query.get("print", "false").lower() == "true"
+        web_upload = False
+        received_file = False
+        part_count = 0
+        fd, tmp_path = tempfile.mkstemp(prefix=".receiving-", dir=self._store._gcode_dir)
+        self._state["transfer"] = {"stage": "receiving", "bytes": 0}
+        try:
+            with os.fdopen(fd, "wb") as dest:
+                reader = await request.multipart()
+                async for part in reader:
+                    part_count += 1
+                    if part_count > 32:
+                        raise web.HTTPBadRequest(text="too many multipart fields")
+                    if part.name in ("file", "gcode", "upload_file"):
+                        if received_file:
+                            raise web.HTTPBadRequest(text="send exactly one file")
+                        received_file = True
+                        filename = _printable_filename(part.filename or filename)
+                        self._state["transfer"]["filename"] = filename
+                        while chunk := await part.read_chunk(64 * 1024):
+                            file_size += len(chunk)
+                            if file_size > limit:
+                                raise web.HTTPRequestEntityTooLarge(max_size=limit, actual_size=file_size)
+                            dest.write(chunk)
+                            digest.update(chunk)
+                            self._state["transfer"]["bytes"] = file_size
+                    else:
+                        value = bytearray()
+                        while chunk := await part.read_chunk(8192):
+                            value.extend(chunk)
+                            if len(value) > 4096:
+                                raise web.HTTPBadRequest(text="multipart field too large")
+                        value = value.decode("utf-8").strip()
+                        if part.name == "print":
+                            auto_print = value.lower() == "true"
+                        elif part.name == "web_upload":
+                            web_upload = value.lower() == "true"
+                        elif part.name == "root" and value not in ("", "gcodes"):
+                            raise web.HTTPBadRequest(text="only the gcodes root is writable")
+                        elif part.name == "path" and value not in ("", "."):
+                            raise web.HTTPBadRequest(text="subdirectories are not supported")
+            if not received_file or not file_size:
+                raise web.HTTPBadRequest(text="no file received")
+            file_id = digest.hexdigest()
+
+            def persist():
+                with open(tmp_path, "rb") as source, mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
+                    layer_h, first_h = _parse_gcode_layer_heights(data)
+                    self._store.save_file(
+                        file_id, filename, source_path=tmp_path,
+                        est_time_sec=_parse_gcode_estimated_time(data),
+                        thumbnail_b64=_extract_thumbnail(data),
+                        gcode_filaments=_extract_filament_info(data) or None,
+                        web_unverified=web_upload, layer_height=layer_h,
+                        first_layer_height=first_h,
+                    )
+                return self._store.get_file(file_id)
+
+            stored = await self._transfer_step(persist)
+            filename = stored["filename"]
+            filaments = json.loads(stored["gcode_filaments"]) if stored.get("gcode_filaments") else None
+            self._state["transfer"] = {"stage": "uploading", "filename": filename, "bytes": file_size}
+            result = await self._transfer_step(self.client.upload_gcode, stored["path"], filename, self._state.get("upload_url") or None)
+            self._require_printer_success(result)
+            self._last_uploaded_file = filename
+            serve_url = self._serve_url(request, stored["path"])
+            self._state.update(last_upload_url=serve_url, last_upload_md5=file_id,
+                               last_upload_size=file_size, file_ready=filename)
+            if self._state.get("print_state") not in ("printing", "paused"):
+                self._state.update(slicer_time=stored.get("est_print_time_sec") or 0,
+                                   layer_height=stored.get("layer_height") or 0,
+                                   first_layer_height=stored.get("first_layer_height") or 0)
+                self._thumbnail_b64 = stored.get("thumbnail_b64") or ""
+            await self._transfer_step(self.client.publish, "file", "fileDetails",
+                                    {"root": "local", "filename": filename}, timeout=0)
+            mismatch = self._check_filament_mismatch(filaments) if auto_print else None
+            self._state["filament_mismatch"] = mismatch
+            if auto_print and not mismatch:
+                self._state["transfer"]["stage"] = "starting"
+                await self._transfer_step(self._start_print, filename, serve_url, file_id, file_size, filaments)
+                self._state["file_ready"] = ""
+            self._state["transfer"]["stage"] = "ready"
+            return self._octoprint_upload_response(
+                request, filename, print_started=bool(auto_print and not mismatch),
+                extra={"filament_mismatch": True, "mismatch_details": mismatch} if mismatch else None,
+            )
+        except asyncio.CancelledError:
+            self._state["transfer"]["stage"] = "cancelled"
+            raise
+        except web.HTTPException:
+            self._state["transfer"]["stage"] = "failed"
+            raise
+        except (ValueError, UnicodeError) as exc:
+            self._state["transfer"]["stage"] = "failed"
+            raise web.HTTPBadRequest(text=str(exc)) from exc
+        except TimeoutError as exc:
+            self._state["transfer"]["stage"] = "failed"
+            raise web.HTTPGatewayTimeout(text="printer timed out during transfer") from exc
+        except Exception as exc:
+            self._state["transfer"]["stage"] = "failed"
+            log.warning("Upload failed: %s", type(exc).__name__)
+            raise web.HTTPBadGateway(text="printer rejected or interrupted the upload") from exc
+        finally:
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+
+    @staticmethod
+    def _octoprint_upload_response(request, remote_filename: str, extra: dict | None = None, print_started: bool = False):
         """OctoPrint-compatible upload response (OrcaSlicer evaluates refs)."""
         body = {
             "done": True,
@@ -4076,6 +4237,7 @@ class KobraXBridge:
             "result": {
                 "item": {"path": remote_filename, "root": "gcodes"},
                 "action": "create_file",
+                "print_started": print_started,
             }
         }
         if extra:
@@ -4163,9 +4325,36 @@ class KobraXBridge:
             self._pending_preprint_skip = []
             self._pending_preprint_skip_deadline = 0.0
 
+    def _serve_url(self, request, path: str) -> str:
+        filename = os.path.basename(path)
+        if pathlib.Path(path).parent.name == ".objects":
+            filename = "objects/" + filename
+        host = getattr(self, "_local_ip", "")
+        base = f"http://{host}:{self._args.port}" if host else f"{request.scheme}://{request.host}"
+        url = f"{base}/serve/{quote(filename, safe='/')}"
+        key = getattr(self._args, "api_key", "")
+        if key:
+            signature = hmac.new(key.encode(), filename.encode(), hashlib.sha256).hexdigest()
+            url += "?signature=" + signature
+        return url
+
+    @staticmethod
+    def _require_printer_success(reply):
+        if reply is None:
+            raise TimeoutError("no response from printer")
+        if not isinstance(reply, dict):
+            raise RuntimeError("invalid printer response")
+        if str(reply.get("state", "")).lower() in ("failed", "error", "failure"):
+            raise RuntimeError("printer rejected command")
+        if reply.get("code") not in (None, 0, 200, "0", "200"):
+            raise RuntimeError("printer returned an error code")
+        return reply
+
+    def _send_print(self, payload):
+        return self._require_printer_success(self.client.publish("print", "start", payload, timeout=15.0))
+
     def _start_print(self, filename: str, url: str = "", md5: str = "", filesize: int = 0,
                      gcode_filaments: list | None = None):
-        self._state["file_ready"] = ""
         loaded = self._select_loaded_slots_for_print(warn_on_empty_default=True)
 
         # Only map the paints ACTUALLY used in the GCode to slots. OrcaSlicer
@@ -4193,12 +4382,14 @@ class KobraXBridge:
             ams_box_mapping=ams_box_mapping,
             auto_leveling=getattr(self._args, "auto_leveling", 1),
         )
-        log.info(f"print/start → {filename}  url={url}  ams={len(ams_box_mapping)} slots  mode={self._filament_mode}")
-        result = self.client.publish("print", "start", payload, timeout=15.0)
+        log.info(f"print/start → {filename}  ams={len(ams_box_mapping)} slots  mode={self._filament_mode}")
+        result = self._send_print(payload)
         if result:
             log.info(f"Print start confirmed: state={result.get('state')}")
         else:
             log.warning("Print start: no response from printer")
+        self._state["file_ready"] = ""
+        return result
 
     def _theme_index_path(self) -> str:
         return os.path.join(_WEB_BASE, "web", "themes", self._ui_theme, "index.html")
@@ -4235,6 +4426,7 @@ class KobraXBridge:
         if not filename:
             return web.json_response({"error": "no filename"}, status=400)
 
+        filename = _printable_filename(filename)
         log.info(f"Starting print: {filename}")
 
         # Optional slot selection from the filament dialog
@@ -4244,10 +4436,11 @@ class KobraXBridge:
         if not isinstance(excluded_objects, list):
             excluded_objects = []
 
-        auto_leveling = int(body.get("auto_leveling", getattr(self._args, "auto_leveling", 1)))
-        url = self._state.get("last_upload_url", "")
-        filesize = self._state.get("last_upload_size", 0)
-        md5 = self._state.get("last_upload_md5", "")
+        auto_leveling = _number(body.get("auto_leveling", getattr(self._args, "auto_leveling", 1)), "auto_leveling", 0, 1)
+        stored = self._store.get_file_by_name(filename)
+        url = self._serve_url(request, stored["path"]) if stored else ""
+        filesize = stored["size_bytes"] if stored else 0
+        md5 = stored["id"] if stored else ""
 
         if filament_assignments is not None:
             # Explicit slot assignment from the filament dialog
@@ -4275,10 +4468,12 @@ class KobraXBridge:
 
             log.info(f"print/start api=1 mode={self._filament_mode} assignments=False gcode_filaments={gcode_filaments is not None}")
             loop = asyncio.get_event_loop()
-            loop.run_in_executor(None, lambda: self._start_print(
+            result = await loop.run_in_executor(None, lambda: self._start_print(
                 filename, url, md5, filesize,
                 gcode_filaments=gcode_filaments,
             ))
+            if result is None:
+                return web.json_response({"error": "no response from printer"}, status=504)
             return web.json_response({"result": "ok"})
 
         payload = self._build_print_payload(
@@ -4297,7 +4492,7 @@ class KobraXBridge:
 
         loop = asyncio.get_event_loop()
         result = await loop.run_in_executor(
-            None, lambda: self.client.publish("print", "start", payload, timeout=15.0)
+            None, lambda: self._send_print(payload)
         )
         if result is None:
             return web.json_response({"error": "no response from printer"}, status=504)
@@ -4373,7 +4568,25 @@ class KobraXBridge:
             headers={"Cache-Control": cache_control},
         )
 
+    async def handle_login(self, request):
+        data = await request.post()
+        key = getattr(self._args, "api_key", "")
+        if not key or not hmac.compare_digest(str(data.get("api_key", "")).encode(), key.encode()):
+            raise web.HTTPUnauthorized(text="Incorrect API key")
+        response = web.Response(status=303, headers={"Location": "/"})
+        cookie = hmac.new(key.encode(), b"kx-dashboard", hashlib.sha256).hexdigest()
+        response.set_cookie("kx_session", cookie, httponly=True, samesite="Strict", secure=request.secure)
+        return response
+
     async def handle_index(self, request):
+        if not _authorized(request, self):
+            return web.Response(text="""<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>KX-Bridge access</title>
+<style>body{font:18px system-ui;max-width:28rem;margin:12vh auto;padding:1.5rem}input,button{font:inherit;padding:.6rem;margin:.5rem 0;width:100%;box-sizing:border-box}</style>
+<h1>KX-Bridge</h1><p>This instance has an API key configured.</p>
+<form method="post" action="/access/login"><label for="key">API key</label>
+<input id="key" name="api_key" type="password" autocomplete="current-password" required autofocus>
+<button type="submit">Connect</button></form></html>""", content_type="text/html")
         try:
             tpl = self._load_index_template_cached()
         except OSError:
@@ -4430,7 +4643,7 @@ class KobraXBridge:
         except Exception:
             body = {}
         on         = bool(body.get("on", True))
-        brightness = int(body.get("brightness", self._state["light_brightness"]))
+        brightness = _number(body.get("brightness", self._state["light_brightness"]), "brightness", 0, 100)
         loop = asyncio.get_event_loop()
         await loop.run_in_executor(None, lambda: self.client.publish(
             "light", "control",
@@ -4446,7 +4659,7 @@ class KobraXBridge:
             body = await request.json()
         except Exception:
             body = {}
-        speed = int(body.get("speed", 0))
+        speed = _number(body.get("speed", 0), "speed", 0, 100)
         loop = asyncio.get_event_loop()
         await loop.run_in_executor(None, lambda: self.client.publish(
             "fan", "setSpeed", {"fan_speed_pct": speed}, timeout=0
@@ -4487,7 +4700,7 @@ class KobraXBridge:
             body = await request.json()
         except Exception:
             body = {}
-        mode = int(body.get("mode", 2))
+        mode = _number(body.get("mode", 2), "mode", 1, 4)
         loop = asyncio.get_event_loop()
         taskid = self._state.get("taskid", "-1")
         await loop.run_in_executor(None, lambda: self.client.publish_web(
@@ -4502,11 +4715,12 @@ class KobraXBridge:
             body = await request.json()
         except Exception:
             body = {}
-        index  = int(body.get("index", 0))   # global slot index
+        index  = _number(body.get("index", 0), "index", 0, 15)   # global slot index
         mat    = str(body.get("type", "PLA")).upper()
         color  = body.get("color", [255, 255, 255])
         if not (isinstance(color, list) and len(color) == 3):
             return web.json_response({"error": "color must be [r,g,b]"}, status=400)
+        color = [_number(c, "color", 0, 255) for c in color]
         box_id, local_slot = self._global_to_box_slot(index)
         loop = asyncio.get_event_loop()
         self._state["last_ams_set_error"] = False
@@ -4540,8 +4754,8 @@ class KobraXBridge:
             body = await request.json()
         except Exception:
             body = {}
-        slot_index = int(body.get("slot_index", 0))
-        feed_type  = int(body.get("type", 1))
+        slot_index = _number(body.get("slot_index", 0), "slot_index", 0, 15)
+        feed_type  = _number(body.get("type", 1), "type", 1, 2)
         if feed_type == 1:
           self._pending_load_slot = slot_index
         # Feed-out (type=2): if no slot was explicitly chosen, use the last loaded one
@@ -4571,7 +4785,7 @@ class KobraXBridge:
             return web.json_response({"error": "ace_id and on are required"}, status=400)
         try:
             ace_id = int(ace_id_raw)
-            on = int(bool(on_raw))
+            on = _number(on_raw, "on", 0, 1)
         except Exception:
             return web.json_response({"error": "invalid parameters"}, status=400)
         if not (0 <= ace_id <= 3):
@@ -4622,10 +4836,8 @@ class KobraXBridge:
           ace_ids = [ace_id]
 
         if action == "start":
-            target_temp = int(body.get("target_temp", 45))
-            duration = int(body.get("duration", 240))
-            target_temp = max(30, min(80, target_temp))
-            duration = max(10, min(24 * 60, duration))
+            target_temp = _number(body.get("target_temp", 45), "target_temp", 30, 80)
+            duration = _number(body.get("duration", 240), "duration", 10, 1440)
             humidity = (self._state.get("ace_drying") or {}).get("humidity")
             current_temp = (self._state.get("ace_drying") or {}).get("current_temp")
             drying_status = {
@@ -4688,9 +4900,9 @@ class KobraXBridge:
                 "axis", "turnOff", None, timeout=0
             ))
         else:
-            axis = int(body.get("axis", 4))
-            move_type = int(body.get("move_type", 2))
-            distance = float(body.get("distance", 0))
+            axis = _number(body.get("axis", 4), "axis", 0, 5)
+            move_type = _number(body.get("move_type", 2), "move_type", 0, 2)
+            distance = _number(body.get("distance", 0), "distance", -300, 300, integer=False)
             await loop.run_in_executor(None, lambda: self.client.publish(
                 "axis", "move",
                 {"axis": axis, "move_type": move_type, "distance": distance},
@@ -4706,6 +4918,9 @@ class KobraXBridge:
             body = {}
         nozzle = body.get("nozzle")
         bed    = body.get("bed")
+        # Validate both targets before sending either command.
+        nozzle = _number(nozzle, "nozzle", 0, 300) if nozzle is not None else None
+        bed = _number(bed, "bed", 0, 100) if bed is not None else None
         loop = asyncio.get_event_loop()
         printing = self._state.get("print_state") == "printing"
         if printing:
@@ -4868,48 +5083,55 @@ class KobraXBridge:
         return resp
 
     async def handle_camera_h264(self, request):
-        """H.264 passthrough as MPEG-TS, fed from the central
-        CameraCache fanout. Allows multiple parallel consumers without an
-        additional FLV connection to the printer (single-client limit)."""
+        """Fan out one MPEG-TS source; fail before headers if it stalls."""
         url = self._state.get("camera_url", "")
         if not url:
             return web.Response(status=503, text="No camera URL known")
         self.camera_cache.set_url(url)
         await self.camera_cache.ensure_running()
-
         q: asyncio.Queue[bytes] = asyncio.Queue(maxsize=64)
         self.camera_cache.h264_subscribers.add(q)
-
-        resp = web.StreamResponse(headers={
-            "Content-Type": "video/mp2t",
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-        })
-        await resp.prepare(request)
         try:
-            while True:
-                chunk = await q.get()
-                try:
+            try:
+                chunk = await asyncio.wait_for(q.get(), timeout=5.0)
+            except asyncio.TimeoutError:
+                return web.Response(status=503, text="No video data yet")
+            resp = web.StreamResponse(headers={"Content-Type": "video/mp2t", "Cache-Control": "no-cache"})
+            await resp.prepare(request)
+            try:
+                while True:
                     await resp.write(chunk)
-                except (ConnectionResetError, asyncio.CancelledError):
-                    break
-        except Exception as e:
-            log.warning(f"H.264-Stream unterbrochen: {e}")
+                    chunk = await asyncio.wait_for(q.get(), timeout=15.0)
+            except (ConnectionResetError, asyncio.TimeoutError):
+                pass
+            return resp
         finally:
             self.camera_cache.h264_subscribers.discard(q)
-        return resp
 
     async def handle_serve_file(self, request):
-        """Serves uploaded G-code files from the temp directory (for printer download)."""
-        filename = os.path.basename(request.match_info.get("filename", ""))
-        serve_path = os.path.join(self._serve_dir_path, filename)
-        if not os.path.isfile(serve_path):
-            return web.Response(status=404, text="not found")
-        size = os.path.getsize(serve_path)
-        log.info(f"Printer downloading file: {filename} ({size} bytes)")
-        return web.FileResponse(serve_path, headers={
-            "Content-Disposition": f'attachment; filename="{filename}"'
-        })
+        """Serve only registered GCode objects; retain legacy filename URLs."""
+        filename = request.match_info.get("filename", "")
+        object_name = filename.removeprefix("objects/")
+        if not object_name or object_name != os.path.basename(object_name) or "\\" in filename:
+            raise web.HTTPNotFound()
+        api_key = getattr(self._args, "api_key", "")
+        if api_key:
+            supplied = request.query.get("signature", "")
+            expected = hmac.new(api_key.encode(), filename.encode(), hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(supplied.encode(), expected.encode()):
+                raise web.HTTPUnauthorized()
+        if filename.startswith("objects/"):
+            stored = self._store.get_file(os.path.splitext(object_name)[0])
+            if stored and os.path.basename(stored["path"]) != object_name:
+                stored = None
+        else:
+            stored = self._store.get_file_by_name(filename)
+        if not stored:
+            raise web.HTTPNotFound()
+        path = pathlib.Path(stored["path"]).resolve()
+        if not path.is_relative_to(pathlib.Path(self._store._gcode_dir).resolve()) or not path.is_file():
+            raise web.HTTPNotFound()
+        return web.FileResponse(path)
 
     async def handle_api_state(self, request):
         s = self._state
@@ -5101,8 +5323,6 @@ class KobraXBridge:
             "printer_name":     self._state.get("printer_name", ""),
             "printer_ip":       self._args.printer_ip,
             "mqtt_port":        self._args.mqtt_port,
-            "username":         self._args.username,
-            "password":         self._args.password,
             "mode_id":          self._args.mode_id,
             "device_id":        self._args.device_id,
             "power_on_url":     getattr(self._args, "power_on_url", "") or "",
@@ -5144,16 +5364,30 @@ class KobraXBridge:
             if not cfg.has_section(section):
                 cfg.add_section(section)
 
+        try:
+            power_urls = {
+                key: _validate_local_url(str(data.get(key, getattr(self._args, key, "") or "")).strip(), key)
+                for key in ("power_on_url", "power_off_url", "power_status_url")
+            }
+            spoolman_url = _validate_local_url(
+                str(data.get("spoolman_server", getattr(self._args, "spoolman_server", "") or "")).strip(),
+                "spoolman_server",
+            )
+        except ValueError as exc:
+            return self._json_cors({"error": str(exc)}, status=400)
+
         printer_ip = str(data.get("printer_ip", self._args.printer_ip or "")).split(":")[0]
         cfg.set("connection", "printer_ip", printer_ip)
-        cfg.set("connection", "mqtt_port",  str(data.get("mqtt_port",  self._args.mqtt_port or 9883)))
-        cfg.set("connection", "username",   str(data.get("username",   self._args.username  or "")))
-        cfg.set("connection", "password",   str(data.get("password",   self._args.password  or "")))
+        cfg.set("connection", "mqtt_port", str(_number(data.get("mqtt_port", self._args.mqtt_port or 9883), "mqtt_port", 1, 65535)))
+        # Credentials are write-only. An omitted or blank field keeps the
+        # existing value, preventing the settings page from erasing it.
+        for key in ("username", "password"):
+            if str(data.get(key, "")).strip():
+                cfg.set("connection", key, str(data[key]))
         cfg.set("connection", "mode_id",    str(data.get("mode_id",    self._args.mode_id   or "")))
         cfg.set("connection", "device_id",  str(data.get("device_id",  self._args.device_id or "")))
-        cfg.set("connection", "power_on_url",     str(data.get("power_on_url",     getattr(self._args, "power_on_url", "")     or "")).strip())
-        cfg.set("connection", "power_off_url",    str(data.get("power_off_url",    getattr(self._args, "power_off_url", "")    or "")).strip())
-        cfg.set("connection", "power_status_url", str(data.get("power_status_url", getattr(self._args, "power_status_url", "") or "")).strip())
+        for key, value in power_urls.items():
+            cfg.set("connection", key, value)
         cfg.set("connection", "power_status_inverted", str(int(bool(data.get("power_status_inverted", getattr(self._args, "power_status_inverted", 0))))))
         cfg.set("print",      "default_ams_slot", str(data.get("default_ams_slot", getattr(self._args, "default_ams_slot", "auto"))))
         cfg.set("print",      "auto_leveling",           str(data.get("auto_leveling",           getattr(self._args, "auto_leveling",           1))))
@@ -5164,7 +5398,7 @@ class KobraXBridge:
         cfg.set("print",      "print_start_dialog", str(int(bool(data.get("print_start_dialog", getattr(self._args, "print_start_dialog", 1))))))
         if "poll_interval" in data:
             try:
-                pi = max(1, min(60, int(data["poll_interval"])))
+                pi = _number(data["poll_interval"], "poll_interval", 1, 60)
             except (TypeError, ValueError):
                 pi = 3
             cfg.set("bridge", "poll_interval", str(pi))
@@ -5182,10 +5416,10 @@ class KobraXBridge:
 
         # Spoolman
         if "spoolman_server" in data:
-            cfg.set("spoolman", "server", str(data["spoolman_server"]).strip())
+            cfg.set("spoolman", "server", spoolman_url)
         if "spoolman_sync_rate" in data:
             try:
-                sr = max(0, int(data["spoolman_sync_rate"]))
+                sr = _number(data["spoolman_sync_rate"], "spoolman_sync_rate", 0, 86400)
             except (TypeError, ValueError):
                 sr = 30
             cfg.set("spoolman", "sync_rate", str(sr))
@@ -5343,14 +5577,11 @@ class KobraXBridge:
 
     def _restart_bridge(self):
         log.info("Restarting bridge...")
-        # config_loader caches config.ini values in os.environ ("only if not set").
-        # On restart, environ must be cleaned, otherwise the new process reads
-        # the old values instead of the modified config.ini. Keys are derived
-        # from config_loader.CONFIG_ENV_MAPPING (single source of truth) so a
-        # newly added setting can never be forgotten here again.
+        # Refresh values loaded from disk; retain explicit environment overrides
+        # such as BRIDGE_API_KEY and MQTT_CERT_FILE across an exec restart.
         try:
             import config_loader as _cl
-            _restart_env_keys = set(_cl.CONFIG_ENV_MAPPING.keys()) | {"FILE_READY_DIALOG"}
+            _restart_env_keys = _cl.LOADED_ENV_KEYS
         except Exception:
             _restart_env_keys = ()
         for _k in _restart_env_keys:
@@ -5581,8 +5812,8 @@ class KobraXBridge:
             return web.json_response(
                 {"error": "self-update is not supported in binary mode - "
                           "please download the new binary/Docker image."}, status=400)
-        if not new_tag:
-            return web.json_response({"error": "missing tag"}, status=400)
+        if not isinstance(new_tag, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}", new_tag):
+            return web.json_response({"error": "invalid tag"}, status=400)
 
         app_dir = pathlib.Path(__file__).resolve().parent
         try:
@@ -5593,20 +5824,11 @@ class KobraXBridge:
                     url = f"{self.GITEA_RAW_BASE}/{new_tag}/{fname}"
                     async with session.get(url, timeout=aiohttp.ClientTimeout(total=30)) as resp:
                         if resp.status != 200:
-                            # _web_assets.py etc. may not exist in older tags -
-                            # the main file is mandatory, optional ones may be missing.
-                            if fname == "kobrax_moonraker_bridge.py":
-                                return web.json_response(
-                                    {"error": f"Download {fname}: HTTP {resp.status}"}, status=502)
-                            log.warning(f"Update: {fname} not found in release ({resp.status}) – skipped")
-                            continue
+                            return web.json_response(
+                                {"error": f"Download {fname}: HTTP {resp.status}"}, status=502)
                         downloaded.append((app_dir / fname, await resp.read()))
-            # Phase 2: replace atomically (only after a complete, successful download)
-            for path, content in downloaded:
-                tmp = path.with_suffix(path.suffix + ".new")
-                tmp.write_bytes(content)
-                os.replace(tmp, path)
-            self._write_version(new_tag.lstrip("v"))
+            downloaded.append((app_dir / "VERSION", (new_tag.lstrip("v") + "\n").encode()))
+            _replace_update_files(downloaded)
             log.info(f"Update to {new_tag} installed ({len(downloaded)} files), restarting...")
         except Exception as e:
             return web.json_response({"error": str(e)}, status=502)
@@ -5615,8 +5837,7 @@ class KobraXBridge:
         return response
 
     async def handle_catchall(self, request):
-        body = await request.read()
-        log.warning(f"UNBEKANNT {request.method} {request.path_qs}  body={body[:200]}")
+        log.warning("Unknown endpoint: %s %s", request.method, request.path)
         return web.json_response({"result": {}}, status=200)
 
     async def handle_favicon(self, request):
@@ -5673,6 +5894,8 @@ class KobraXBridge:
         async def _set_temps(nozzle: int | None, bed: int | None):
             """Sets nozzle/bed temperature via the correct MQTT path -
             printing: print/update with taskid, idle: tempature/set with both."""
+            nozzle = _number(nozzle, "nozzle", 0, 300) if nozzle is not None else None
+            bed = _number(bed, "bed", 0, 100) if bed is not None else None
             is_printing = self._state.get("print_state") in ("printing", "paused")
             if is_printing:
                 taskid = self._state.get("taskid", "")
@@ -5733,8 +5956,11 @@ class KobraXBridge:
             else:
                 # Unbekanntes Script: stillschweigend OK quittieren.
                 log.debug(f"gcode.script ignored: {s[:60]}")
+        except web.HTTPException:
+            raise
         except Exception as e:
             log.warning(f"gcode.script {s[:30]}: {e}")
+            raise web.HTTPBadGateway(text="printer command failed") from e
         return "ok"
 
     async def handle_printer_gcode_script(self, request):
@@ -5766,7 +5992,7 @@ class KobraXBridge:
         # Send klippy_ready notification
         await ws.send_str(json.dumps({
             "jsonrpc": "2.0",
-            "method":  "notify_klippy_ready",
+            "method":  "notify_klippy_ready" if self._printer_connected() else "notify_klippy_disconnected",
             "params":  [],
         }))
         # Send initial status
@@ -5791,21 +6017,27 @@ class KobraXBridge:
             req = json.loads(raw)
         except Exception:
             return
+        if not isinstance(req, dict):
+            await ws.send_json({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}})
+            return
         rpc_id = req.get("id")
         method  = req.get("method", "")
-        log.info(f"WS RPC: {method}  params={str(req.get('params',''))[:120]}")
+        log.debug("WS RPC: %s", method)
         params  = req.get("params") or {}
         if isinstance(params, list):
             params = params[0] if params else {}
 
+        if not isinstance(params, dict) or not isinstance(method, str):
+            await ws.send_json({"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32602, "message": "Invalid params"}})
+            return
         result = None
         error  = None
 
         try:
             if method in ("printer.info", "printer_info"):
                 result = {
-                    "state":           "ready",
-                    "state_message":   "Printer is ready",
+                    "state":           self._klippy_state(),
+                    "state_message":   "Printer is ready" if self._printer_connected() else "Printer is offline",
                     "hostname":        "kobrax-bridge",
                     "software_version": KLIPPER_VERSION,
                     "cpu_info":        self._state["printer_name"],
@@ -5814,8 +6046,8 @@ class KobraXBridge:
                 }
             elif method in ("server.info", "server_info"):
                 result = {
-                    "klippy_connected": True,
-                    "klippy_state":     "ready",
+                    "klippy_connected": self._printer_connected(),
+                    "klippy_state":     self._klippy_state(),
                     "moonraker_version": MOONRAKER_VERSION,
                     "components":       [],
                     "failed_components": [],
@@ -5844,8 +6076,7 @@ class KobraXBridge:
                 filename = params.get("filename", self._last_uploaded_file)
                 loop = asyncio.get_event_loop()
                 resp = await loop.run_in_executor(
-                    None, lambda: self.client.publish("print", "start",
-                        {"filename": filename, "use_ams": False}, timeout=15.0)
+                    None, lambda: self._start_print(_printable_filename(filename))
                 )
                 result = "ok" if resp else "timeout"
             elif method == "printer.print.pause":
@@ -5996,6 +6227,7 @@ class KobraXBridge:
                     except Exception:
                         pass
                     _offline = True
+                    self._push_status_update()
                     stop_event.wait(getattr(self._args, "poll_interval", 3))
                     continue
                 # While printing: query print/report directly
@@ -6050,6 +6282,7 @@ class KobraXBridge:
                     except Exception:
                         pass
                     _offline = True
+                    self._push_status_update()
             stop_event.wait(getattr(self._args, "poll_interval", 3))
 
 
@@ -6064,24 +6297,75 @@ def _mqtt_error_msg(exc: Exception) -> str:
     return msg
 
 
+BRIDGE_APP_KEY = web.AppKey("kx_bridge", KobraXBridge)
+
+
+def _authorized(request, bridge) -> bool:
+    key = getattr(bridge._args, "api_key", "")
+    if not key:
+        return True
+    if hmac.compare_digest(request.headers.get("X-Api-Key", "").encode(), key.encode()):
+        return True
+    cookie = hmac.new(key.encode(), b"kx-dashboard", hashlib.sha256).hexdigest()
+    return hmac.compare_digest(request.cookies.get("kx_session", "").encode(), cookie.encode())
+
+
 @web.middleware
 async def cors_middleware(request, handler):
+    bridge = request.app[BRIDGE_APP_KEY]
+    origin = request.headers.get("Origin")
+    allowed = False
+    if request.headers.get("Sec-Fetch-Site") == "cross-site":
+        return web.json_response({"error": "untrusted browser origin"}, status=403)
+    if origin:
+        try:
+            parsed = urlsplit(origin)
+            target = urlsplit(f"{request.scheme}://{request.host}")
+            ports = {getattr(b._args, "port", 7125) for b in bridge._all_bridges.values()}
+            allowed = origin == f"{request.scheme}://{request.host}" or (
+                parsed.scheme == target.scheme and parsed.hostname == target.hostname
+                and parsed.port in ports and not parsed.path and not parsed.username
+            )
+        except ValueError:
+            pass
+        if not allowed:
+            return web.json_response({"error": "untrusted browser origin"}, status=403)
     if request.method == "OPTIONS":
-        return web.Response(status=204, headers={
-            "Access-Control-Allow-Origin":  "*",
-            "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-            "Access-Control-Allow-Headers": "Content-Type",
-        })
-    resp = await handler(request)
-    resp.headers["Access-Control-Allow-Origin"] = "*"
-    return resp
+        response = web.Response(status=204)
+    else:
+        protected = request.path.startswith(("/server/", "/printer/", "/access/", "/machine/", "/api/", "/kx/")) or request.path == "/websocket"
+        if protected and request.path != "/access/login" and not _authorized(request, bridge):
+            return web.json_response({"error": "API key required"}, status=401)
+        try:
+            # APIs accept objects. Reject scalars before handlers call .get().
+            if request.content_type == "application/json" and request.can_read_body:
+                body = await request.json()
+                if not isinstance(body, dict):
+                    raise web.HTTPBadRequest(text="JSON body must be an object")
+            response = await handler(request)
+        except web.HTTPException as exc:
+            response = web.json_response({"error": exc.text}, status=exc.status)
+        except (ValueError, TypeError, OverflowError):
+            response = web.json_response({"error": "invalid request value"}, status=400)
+        except TimeoutError:
+            response = web.json_response({"error": "printer timed out"}, status=504)
+        except RuntimeError as exc:
+            log.warning("Request failed: %s", exc)
+            response = web.json_response({"error": str(exc)}, status=502)
+    if allowed:
+        response.headers.update(KobraXBridge._CORS)
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Vary"] = "Origin"
+    return response
 
 
 def build_app(bridge: KobraXBridge) -> web.Application:
     app = web.Application(
-        client_max_size=256 * 1024 * 1024,
+        client_max_size=1024 * 1024,
         middlewares=[cors_middleware],
     )
+    app[BRIDGE_APP_KEY] = bridge
     r = app.router
 
     # Moonraker API
@@ -6101,6 +6385,7 @@ def build_app(bridge: KobraXBridge) -> web.Application:
     r.add_post("/printer/print/cancel",      bridge.handle_print_cancel)
 
     # Moonraker stubs for moonraker-obico
+    r.add_post("/access/login",              bridge.handle_login)
     r.add_get("/access/api_key",             bridge.handle_access_api_key)
     r.add_get("/machine/update/status",      bridge.handle_machine_update_status)
     r.add_get("/server/history/list",        bridge.handle_history_list)
@@ -6145,7 +6430,7 @@ def build_app(bridge: KobraXBridge) -> web.Application:
     r.add_post("/api/file_ready/clear",    bridge.handle_api_file_ready_clear)
     r.add_get("/api/log/stream",           bridge.handle_api_log_stream)
     r.add_get("/api/log/download",         bridge.handle_api_log_download)
-    r.add_get("/serve/{filename}",         bridge.handle_serve_file)
+    r.add_get("/serve/{filename:.*}",         bridge.handle_serve_file)
     # /kx/ GCode Store + History + Filament
     r.add_get("/kx/printers",              bridge.handle_kx_printers)
     r.add_post("/kx/printers/add",         bridge.handle_kx_printer_add)
@@ -6380,6 +6665,10 @@ def main():
                         help="Printer poll interval in seconds")
     parser.add_argument("--verbose-http-log", type=int, default=env_loader.VERBOSE_HTTP_LOG,
                         help="Log every HTTP request (aiohttp access log)")
+    parser.add_argument("--api-key", default=env_loader.BRIDGE_API_KEY,
+                        help="Optional X-Api-Key for Moonraker/OrcaSlicer requests")
+    parser.add_argument("--max-upload-mb", type=int, default=getattr(env_loader, "MAX_UPLOAD_MB", 256),
+                        help="Maximum accepted GCode upload size in MiB")
 
     parser.add_argument("--host",            default="0.0.0.0",
                         help="Bind address for the bridge server")

@@ -29,6 +29,7 @@ def make_mock_client():
     c = MagicMock()
     c.callbacks = {}
     c.connected = False
+    c.is_connected.return_value = False
     return c
 
 
@@ -40,7 +41,7 @@ def make_args(**overrides):
         password    = "",
         mode_id     = "20030",
         device_id   = "",
-        host        = "127.0.0.1",
+        host        = "0.0.0.0",
         port        = 7125,
         data_dir    = tempfile.mkdtemp(prefix="kxtest-"),
     )
@@ -55,7 +56,7 @@ async def client():
     mock_client = make_mock_client()
     bridge = KobraXBridge(mock_client, args=make_args())
     app = build_app(bridge)
-    async with TestClient(TestServer(app)) as c:
+    async with TestClient(TestServer(app, host="0.0.0.0")) as c:
         yield c, bridge
 
 
@@ -66,5 +67,5 @@ async def client_configured():
     args = make_args(printer_ip="192.168.1.100", device_id="abc123deadbeef")
     bridge = KobraXBridge(mock_client, args=args)
     app = build_app(bridge)
-    async with TestClient(TestServer(app)) as c:
+    async with TestClient(TestServer(app, host="0.0.0.0")) as c:
         yield c, bridge

@@ -1,9 +1,9 @@
 # KX-Bridge Konfigurationsdatei
 # Kopiere diese Datei nach config.ini und trage deine Werte ein:
-#   cp config.ini.example config.ini
+#   mkdir -p config && cp config.ini.example config/config.ini
 #
 # Credentials automatisch eintragen:
-#   python3 tools/fetch_credentials.py --ip 192.168.x.x --write-config
+#   python3 fetch_credentials.py --ip 192.168.x.x --write-config
 # Alternativ (Windows, ohne Drucker-IP bekannt):
 #   extract_credentials.exe --write-env  (liest aus laufendem AnycubicSlicerNext)
 
@@ -24,6 +24,13 @@ device_id    = xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 # Modell-ID (Kobra X Standard: 20030)
 mode_id      = 20030
 
+# Supply your own Anycubic client certificate/key (never bundled).
+cert_file =
+key_file =
+# Optional: verify the printer with a trusted CA and/or SHA-256 fingerprint.
+ca_file =
+tls_fingerprint =
+
 [print]
 # Standard-AMS-Slot für Einfarbdruck (auto = alle belegten Slots, 0-3 = fixer Slot)
 default_ams_slot = auto
@@ -38,6 +45,10 @@ camera_on_print  = 0
 web_upload_warning = 1
 
 [bridge]
+# Optional Moonraker API key. Leave empty to preserve anonymous OrcaSlicer/LAN use.
+api_key          =
+max_upload_mb    = 256
+
 # Poll-Intervall in Sekunden
 poll_interval    = 3
 

@@ -96,8 +96,8 @@ kx-bridge.exe
 
 **Python directly:**
 ```bash
-pip install -r bridge/requirements.txt
-python bridge/kobrax_moonraker_bridge.py
+pip install -r requirements.txt
+python kobrax_moonraker_bridge.py
 ```
 
 ### 3. Set up the printer
@@ -268,8 +268,9 @@ under GPLv3 if redistributed.
 
 The MQTT protocol implementation is the result of independent
 reverse-engineering for interoperability purposes (§69e UrhG / EU Software
-Directive Art. 6). Third-party material in the repository (Anycubic TLS
-certificates) is **not** covered by GPLv3 and is included solely to enable
+Directive Art. 6). Locally supplied Anycubic TLS certificates and keys
+are **not** covered by GPLv3 and are not distributed with this fork.
+The protocol implementation exists to enable
 authentication against printers the end-user already owns. See
 [NOTICE.md](NOTICE.md) for details and disclaimer.
 
@@ -283,3 +284,38 @@ This project is independent and not affiliated with Anycubic.
 [![Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/viewitde)
 
 </div>
+## LAN access and local TLS files
+
+KX-Bridge listens on `0.0.0.0:7125` and allows anonymous LAN access by
+**default**. OrcaSlicer can use its Klipper/Moonraker host type with no API key.
+Keep the service on your trusted LAN.
+
+To opt in to access control, set `BRIDGE_API_KEY` (or `[bridge] api_key`)
+and put the same value in OrcaSlicer's API key field. OrcaSlicer sends
+`X-Api-Key`; no Basic/Digest login is required. The dashboard then asks for
+that key once per browser session. Printer downloads use a signed file URL.
+CORS permits this dashboard and the configured printer ports on the same
+host; unrelated browser origins are rejected even in anonymous mode.
+
+Supply your own Anycubic client certificate and key through `MQTT_CERT_FILE`
+and `MQTT_KEY_FILE`, or `[connection] cert_file` / `key_file`. No Anycubic
+TLS material is included in the source, Docker image or binary. In Docker,
+mount these files read-only (for example under `/app/config/tls/`) and set
+the paths to their locations **inside the container**. The legacy filenames
+`anycubic_slicer.crt` / `anycubic_slicer.key` next to the executable still work
+when supplied locally.
+
+`MQTT_CA_FILE` enables certificate-chain verification against a trusted CA;
+`MQTT_TLS_FINGERPRINT` pins the printer's SHA-256 certificate fingerprint.
+The private printer TLS protocol retains its compatibility settings when
+neither is set. Configure these only using independently verified material.
+`MAX_UPLOAD_MB` / `[bridge] max_upload_mb` defaults to 256 (range 1–4096).
+Uploads stream to disk; failed print commands return an error, not success.
+Spoolman and smart-plug URLs must resolve to local addresses and must not redirect.
+
+The credential helpers redact usernames, passwords and tokens by default,
+including verbose output. Use `--write-config` / `--write-env` to save them;
+`--show-secrets` explicitly prints the username and password when needed.
+
+See [audit implementation notes](docs/audit-implementation.md) for source
+comparison, validation and deployment limits.

@@ -116,7 +116,7 @@ def fetch_from_http(ip, port, endpoint, token=None, did="random", verbose=False)
                 print(f"  Parameters:")
                 print(f"    ts: {ts}")
                 print(f"    nonce: {nonce}")
-                print(f"    sign: {signature}")
+                print("    sign: [redacted]")
                 print(f"    did: {did}")
             
             response = requests.post(url, params=params, timeout=10)
@@ -204,9 +204,10 @@ def main():
     parser.add_argument('--write-config', action='store_true',
                         help='Write credentials to config.ini')
     parser.add_argument('--config-file', default=None,
-                        help='Path to config.ini (default: ../config/config.ini relative to this script)')
+                        help='Path to config.ini (default: config/config.ini relative to this script)')
     parser.add_argument('--verbose', '-v', action='store_true', help='Verbose output')
 
+    parser.add_argument("--show-secrets", action="store_true", help="Print credentials explicitly (default: redacted)")
     args = parser.parse_args()
     
     # Determine mode: HTTP or file
@@ -302,10 +303,10 @@ def main():
         print()
         print("Decryption Parameters:")
         print(f"  Encrypted data length: {len(encrypted_info)} bytes")
-        print(f"  Full token: {full_token}")
+        print("  Secret parameter: [redacted]")
         print(f"  Full token length: {len(full_token)} characters")
-        print(f"  Response token (IV): {response_token}")
-        print(f"  Decryption key: {key_part}")
+        print("  Secret parameter: [redacted]")
+        print("  Secret parameter: [redacted]")
         print(f"  Key length: {len(key_part)} characters")
         print(f"  IV length: {len(response_token)} characters")
         print()
@@ -326,8 +327,8 @@ def main():
     print("  CREDENTIALS")
     print("=" * 55)
     print(f"  {'Printer IP':12s}  {result.get('ip', 'n/a')}")
-    print(f"  {'Username':12s}  {result.get('username', 'n/a')}")
-    print(f"  {'Password':12s}  {result.get('password', 'n/a')}")
+    print(f"  {'Username':12s}  {result.get('username', 'n/a') if args.show_secrets else '[redacted]'}")
+    print(f"  {'Password':12s}  {result.get('password', 'n/a') if args.show_secrets else '[redacted]'}")
     print(f"  {'Device-ID':12s}  {result.get('deviceId', 'n/a')}")
     print(f"  {'Mode-ID':12s}  {result.get('modeId', 'n/a')}")
     print(f"  {'Model':12s}  {result.get('modelName', 'n/a')}")
@@ -338,13 +339,17 @@ def main():
         print()
         print("Full decrypted config:")
         # Strip certs/keys from verbose output to avoid cluttering terminal
-        display = {k: v for k, v in result.items() if k not in ('devicecrt', 'devicepk')}
+        display = {k: v for k, v in result.items() if k in ('ip', 'deviceId', 'modeId', 'modelName')}
+        if args.show_secrets:
+            display.update(username=result.get('username'), password=result.get('password'))
         print(json.dumps(display, indent=2))
 
     # Optionally save raw JSON
     if args.output:
         try:
-            with open(args.output, 'w') as f:
+            with open(args.output, 'w', opener=lambda path, flags: os.open(path, flags, 0o600)) as f:
+                if os.name != 'nt':
+                    os.fchmod(f.fileno(), 0o600)
                 json.dump(result, f, indent=2)
             print(f"\nRaw config saved to: {args.output}")
         except Exception as e:
@@ -357,7 +362,7 @@ def main():
             config_path = args.config_file
         else:
             config_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                       '..', 'config', 'config.ini')
+                                       'config', 'config.ini')
             config_path = os.path.normpath(config_path)
 
         _write_config_ini(result, config_path)

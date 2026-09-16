@@ -6,7 +6,7 @@
 # ein → zur Laufzeit über sys._MEIPASS lesbar (_WEB_BASE in der Bridge).
 from PyInstaller.utils.hooks import collect_all
 
-datas = [("web", "web"), ("data", "static"), ("VERSION", ".")]  # bridge/data/ → static/ im _MEIPASS
+datas = [("web", "web"), ("data/orca_filaments.json", "static"), ("VERSION", ".")]  # Only the public catalog, never runtime data or credentials.
 binaries = []
 hiddenimports = []
 

@@ -12,7 +12,7 @@ releases/
 config/config.ini
 config/*.ini
 !config/config.ini.example
-data/
+data/*
 
 !data/orca_filaments.json
 .runner-token
@@ -20,3 +20,14 @@ data/
 # Dev-only Dateien — nicht ins öffentliche Repo
 CLAUDE.md
 release.sh
+
+# Locally supplied TLS material and update staging
+*.key
+*.crt
+*.pem
+*.p12
+*.pfx
+*.new
+
+/config.ini
+.kx-update-*/

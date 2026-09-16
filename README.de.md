@@ -93,8 +93,8 @@ kx-bridge.exe
 
 **Python direkt:**
 ```bash
-pip install -r bridge/requirements.txt
-python bridge/kobrax_moonraker_bridge.py
+pip install -r requirements.txt
+python kobrax_moonraker_bridge.py
 ```
 
 ### 3. Drucker einrichten

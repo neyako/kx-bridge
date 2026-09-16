@@ -39,9 +39,16 @@ def get(key: str, default: str = "") -> str:
     return os.environ.get(key, default)
 
 
+def _safe_int(value: str, default: int) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
 # Frequently used shortcuts
 PRINTER_IP       = get("PRINTER_IP",       "")
-MQTT_PORT        = int(get("MQTT_PORT", "9883"))
+MQTT_PORT        = _safe_int(get("MQTT_PORT", "9883"), 9883)
 USERNAME         = get("MQTT_USERNAME",    "")
 PASSWORD         = get("MQTT_PASSWORD",    "")
 MODE_ID          = get("MODE_ID",          "")
@@ -57,3 +64,9 @@ WEB_UPLOAD_WARNING = int(get("WEB_UPLOAD_WARNING", "1"))
 DELETE_PRINTER_FILE_AFTER_PRINT = int(get("DELETE_PRINTER_FILE_AFTER_PRINT", "0"))
 PRINT_START_DIALOG = int(get("PRINT_START_DIALOG", get("FILE_READY_DIALOG", "1")))
 BRIDGE_HOST_IP   = get("BRIDGE_HOST_IP", "")
+BRIDGE_API_KEY   = get("BRIDGE_API_KEY", "")
+MQTT_CERT_FILE   = get("MQTT_CERT_FILE", "")
+MQTT_KEY_FILE    = get("MQTT_KEY_FILE", "")
+MQTT_CA_FILE     = get("MQTT_CA_FILE", "")
+MQTT_TLS_FINGERPRINT = get("MQTT_TLS_FINGERPRINT", "")
+MAX_UPLOAD_MB    = _safe_int(get("MAX_UPLOAD_MB", "256"), 256)

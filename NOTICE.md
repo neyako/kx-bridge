@@ -8,12 +8,11 @@ license. Read this file before forking, distributing, or building from source.
 
 The original work in this repository:
 
-- `bridge/` — Bridge daemon, MQTT client, web UI, configuration loader,
-  protocol implementation
-- `tools/` — `extract_credentials`, `fetch_credentials` utilities
-- `_archive/tools/kx_printer_emulator.py` — printer emulator
-- `Dockerfile`, `docker-compose.yml`, `release.sh`, build scripts
-- Documentation files (`README*`, `CHANGELOG*`, `_archive/RE/06_docs/*`)
+- Root Python modules and `web/` — bridge daemon, MQTT client, web UI,
+  configuration loader and protocol implementation
+- `extract_credentials.py`, `fetch_credentials.py` and `tools/` utilities
+- `Dockerfile`, `docker-compose*.yml`, build scripts
+- Documentation files (`README*`, `CHANGELOG*`, `docs/`)
 - `kobra_x_orcaslicer_preset.zip` — slicer profile derived from public OrcaSlicer
   presets, adapted for the Kobra X
 
@@ -23,23 +22,17 @@ under GPLv3 and source is made available to recipients.
 
 ## What is **not** GPLv3-licensed
 
-The following items are **third-party material**, included here only for
-**interoperability purposes** as permitted under §69e UrhG (German Copyright
-Act; equivalent: EU Software Directive Art. 6, US fair-use for reverse
-engineering for interoperability):
+No Anycubic TLS certificate or private key is distributed in this source tree,
+Docker image or binary build. Users must supply their own client TLS material
+through `MQTT_CERT_FILE` and `MQTT_KEY_FILE` (or `connection.cert_file` and
+`connection.key_file`). Such material remains subject to its owner's rights;
+the project makes no claim to license it under GPLv3.
 
-- **`bridge/anycubic_slicer.crt`** and **`bridge/anycubic_slicer.key`** —
-  TLS client certificate and private key extracted from Anycubic Slicer Next
-  binaries. Copyright remains with Anycubic / their respective authors.
-  Included solely to enable the bridge to authenticate against the LAN MQTT
-  broker that runs on a Kobra X printer the end-user already owns. No
-  ownership claim is made.
+The following interoperability details follow third-party conventions:
 
 - **MQTT protocol structures, payload formats and signature algorithms** —
   reverse-engineered from `Workbench.dll` / `cloud_mqtt.dll` of the Anycubic
-  Slicer Next application. The protocol itself is documented in
-  `_archive/RE/06_docs/` for transparency. Any reproduction of code or
-  protocol details serves interoperability only.
+  Slicer Next application. The bridge implements these details for interoperability.
 
 - **AMS material naming, slot numbering, GCode markers (`EXCLUDE_OBJECT_*`)**
   — follow conventions established by Anycubic and the wider Klipper
@@ -55,9 +48,9 @@ If you fork KX-Bridge:
    distribute them.
 3. The third-party material listed above is **not** something you can
    relicense; it stays under the original (implicit) rights of its owners.
-4. Removing the certificates and rebuilding them from your own Anycubic
-   Slicer installation is the safest path for redistribution if you are
-   unsure about the §69e situation in your jurisdiction.
+4. Do not add third-party certificates or private keys to a distributed fork
+   without the necessary rights. Locally supplied TLS files are ignored by Git
+   and excluded from Docker build contexts.
 
 ## Disclaimer
 

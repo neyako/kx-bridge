@@ -1,0 +1,16 @@
+.git
+.env
+config/*.ini
+**/*.key
+**/*.crt
+**/*.pem
+**/*.p12
+**/*.pfx
+__pycache__
+.pytest_cache
+build
+dist
+data/*
+!data/orca_filaments.json
+config.ini
+.kx-update-*

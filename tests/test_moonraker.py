@@ -10,7 +10,8 @@ async def test_server_info(client):
     resp = await c.get("/server/info")
     assert resp.status == 200
     data = await resp.json()
-    assert data["result"]["klippy_state"] in ("ready", "standby", "error")
+    assert data["result"]["klippy_state"] == "disconnected"
+    assert data["result"]["klippy_connected"] is False
 
 
 @pytest.mark.asyncio

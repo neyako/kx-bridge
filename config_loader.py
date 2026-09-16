@@ -11,6 +11,7 @@ import logging
 from typing import Optional
 
 log = logging.getLogger("kobrax.config")
+LOADED_ENV_KEYS: set[str] = set()
 
 _BASE = pathlib.Path(sys.executable).parent if getattr(sys, "frozen", False) else pathlib.Path(__file__).parent
 
@@ -48,13 +49,11 @@ def _load_env_file(path: pathlib.Path):
             val = val.strip()
             if key and key not in os.environ:
                 os.environ[key] = val
+                LOADED_ENV_KEYS.add(key)
 
 
-# Single source of truth for env-var <-> config.ini mapping. _restart_bridge()
-# in kobrax_moonraker_bridge.py clears exactly these keys from os.environ
-# before restarting, so a value removed here or in the UI settings save can
-# never survive as a stale env var read by the new process. Add new settings
-# here ONLY - no second list to keep in sync.
+# Environment names and their config.ini locations. Track only keys loaded
+# from disk so restart can refresh them without dropping process-level overrides.
 CONFIG_ENV_MAPPING = {
     "PRINTER_IP":       (CONFIG_SECTION_CONNECTION, "printer_ip"),
     "MQTT_PORT":        (CONFIG_SECTION_CONNECTION, "mqtt_port"),
@@ -75,6 +74,12 @@ CONFIG_ENV_MAPPING = {
     "PRINT_START_DIALOG":   (CONFIG_SECTION_PRINT,   "print_start_dialog"),
     "BRIDGE_PRINTER_NAME":  (CONFIG_SECTION_BRIDGE,  "printer_name"),
     "BRIDGE_HOST_IP":       (CONFIG_SECTION_BRIDGE,  "host_ip"),
+    "BRIDGE_API_KEY":       (CONFIG_SECTION_BRIDGE,  "api_key"),
+    "MQTT_CERT_FILE":       (CONFIG_SECTION_CONNECTION, "cert_file"),
+    "MQTT_KEY_FILE":        (CONFIG_SECTION_CONNECTION, "key_file"),
+    "MQTT_CA_FILE":         (CONFIG_SECTION_CONNECTION, "ca_file"),
+    "MQTT_TLS_FINGERPRINT": (CONFIG_SECTION_CONNECTION, "tls_fingerprint"),
+    "MAX_UPLOAD_MB":        (CONFIG_SECTION_BRIDGE, "max_upload_mb"),
     "POLL_INTERVAL":        (CONFIG_SECTION_BRIDGE,  "poll_interval"),
     "VERBOSE_HTTP_LOG":     (CONFIG_SECTION_BRIDGE,  "verbose_http_log"),
     "SPOOLMAN_SERVER":      (CONFIG_SECTION_SPOOLMAN, "server"),
@@ -93,6 +98,7 @@ def _load_config_file(path: pathlib.Path):
                 val = cfg.get(section, option)
                 if val:
                     os.environ[env_key] = val
+                    LOADED_ENV_KEYS.add(env_key)
             except (configparser.NoSectionError, configparser.NoOptionError):
                 pass
 
@@ -103,10 +109,12 @@ def _load_config_file(path: pathlib.Path):
             legacy = cfg.get(CONFIG_SECTION_PRINT, "file_ready_dialog")
             if legacy:
                 os.environ["PRINT_START_DIALOG"] = legacy
+                LOADED_ENV_KEYS.add("PRINT_START_DIALOG")
         except (configparser.NoSectionError, configparser.NoOptionError):
             pass
     if "PRINT_START_DIALOG" not in os.environ and "FILE_READY_DIALOG" in os.environ:
         os.environ["PRINT_START_DIALOG"] = os.environ["FILE_READY_DIALOG"]
+        LOADED_ENV_KEYS.add("PRINT_START_DIALOG")
 
 
 def migrate_env_to_config(env_path: pathlib.Path, config_path: pathlib.Path):
@@ -139,6 +147,12 @@ def migrate_env_to_config(env_path: pathlib.Path, config_path: pathlib.Path):
     cfg[CONFIG_SECTION_BRIDGE] = {
         "poll_interval": "3",
     }
+    # Preserve every mapped setting, including optional TLS and bridge access.
+    for env_key, (section, option) in CONFIG_ENV_MAPPING.items():
+        if env_key in env_vals:
+            if not cfg.has_section(section):
+                cfg.add_section(section)
+            cfg[section][option] = env_vals[env_key]
     # This runs at module import time (see the "Laden" section below) - an
     # uncaught mkdir/write failure (e.g. a read-only filesystem) would crash
     # the whole bridge at startup with a raw traceback. Log a clear diagnostic
@@ -497,3 +511,10 @@ SPOOLMAN_SYNC_RATE = _safe_int(get("SPOOLMAN_SYNC_RATE", "0"), 0)
 BRIDGE_HOST_IP     = get("BRIDGE_HOST_IP",     "")
 POLL_INTERVAL      = _safe_int(get("POLL_INTERVAL",  "3"), 3)
 VERBOSE_HTTP_LOG   = _safe_int(get("VERBOSE_HTTP_LOG", "0"), 0)
+
+BRIDGE_API_KEY = get("BRIDGE_API_KEY", "")
+MAX_UPLOAD_MB = _safe_int(get("MAX_UPLOAD_MB", "256"), 256)
+MQTT_CERT_FILE = get("MQTT_CERT_FILE", "")
+MQTT_KEY_FILE = get("MQTT_KEY_FILE", "")
+MQTT_CA_FILE = get("MQTT_CA_FILE", "")
+MQTT_TLS_FINGERPRINT = get("MQTT_TLS_FINGERPRINT", "")

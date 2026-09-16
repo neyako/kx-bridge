@@ -179,11 +179,39 @@ def test_upload_gcode_closes_socket_on_send_failure(tmp_path):
     f = tmp_path / "test.gcode"
     f.write_text("; gcode")
 
-    fake_sock = MagicMock()
-    fake_sock.sendall.side_effect = ConnectionResetError("printer went away")
-
-    with patch("socket.create_connection", return_value=fake_sock):
+    connection = MagicMock()
+    connection.send.side_effect = ConnectionResetError("printer went away")
+    with patch("kobrax_client.http.client.HTTPConnection", return_value=connection):
         with pytest.raises(ConnectionResetError):
             c.upload_gcode(str(f), upload_url="http://192.168.1.100:18910/gcode_upload?s=tok123")
+    connection.close.assert_called_once()
 
-    fake_sock.close.assert_called_once()
+
+def test_upload_stream_has_valid_multipart_framing_and_checks_http_status(tmp_path):
+    from email.parser import BytesParser
+    from email.policy import default
+    c = _client()
+    content = b"; gcode\n" * 200000
+    path = tmp_path / "part.gcode"
+    path.write_bytes(content)
+    connection = MagicMock()
+    connection.getresponse.return_value.status = 200
+    connection.getresponse.return_value.read.return_value = b'{"code":200}'
+    with patch("kobrax_client.http.client.HTTPConnection", return_value=connection) as ctor:
+        assert c.upload_gcode(str(path), upload_url="http://untrusted.invalid:18910/gcode_upload?x=1&s=token") == {"code": 200}
+        # A printer-provided URL cannot change the configured destination.
+        assert ctor.call_args.args[0] == c.host
+        sent = [call.args[0] for call in connection.send.call_args_list]
+        body = b"".join(sent)
+        headers = dict(call.args for call in connection.putheader.call_args_list)
+        assert int(headers["Content-Length"]) == len(body)
+        assert max(map(len, sent)) <= 1024 * 1024
+        multipart = BytesParser(policy=default).parsebytes(
+            ("Content-Type: " + headers["Content-Type"] + "\r\n\r\n").encode() + body
+        )
+        parts = list(multipart.iter_parts())
+        assert len(parts) == 2 and not multipart.defects
+        assert parts[1].get_payload(decode=True) == content
+        connection.getresponse.return_value.status = 500
+        with pytest.raises(RuntimeError, match="HTTP 500"):
+            c.upload_gcode(str(path), upload_url="http://192.168.1.100:18910/gcode_upload?s=token")

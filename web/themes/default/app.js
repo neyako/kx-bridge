@@ -1,3 +1,14 @@
+// Browser sessions work across the configured printer ports on this host.
+(function(){
+  var nativeFetch=window.fetch.bind(window);
+  window.fetch=function(input, options){
+    var url=new URL(typeof input==='string'?input:input.url, location.href);
+    if(url.hostname===location.hostname && url.protocol===location.protocol){
+      options=Object.assign({},options,{credentials:'include'});
+    }
+    return nativeFetch(input,options);
+  };
+})();
 // ── State ──
 var S={nozzle_temp:0,nozzle_target:0,bed_temp:0,bed_target:0,
   print_state:'standby',filename:'',progress:0,print_duration:0,remain_time:0,
@@ -98,13 +109,13 @@ function _buildSpoolmanSection(){
     if(!slotKeys.length){rows.innerHTML='<span style="font-size:11px;color:var(--txt2)">–</span>';return;}
     rows.innerHTML=slotKeys.map(function(idx){
       var slot=usedSlots[idx];
-      var col=(slot.color_hex||'#888');
+      var col=_safeColor(slot.color_hex);
       var currentSpool=_slotSpoolMap[String(idx)]||'';
       var opts='<option value="">–</option>'+_spoolmanSpools.map(function(sp){
         var rem=sp.remaining_weight!=null?' ('+sp.remaining_weight.toFixed(0)+'g)':'';
         var vendor=sp.filament&&sp.filament.vendor?sp.filament.vendor.name+' ':'';
         var name=sp.filament&&sp.filament.name?sp.filament.name:'Spool';
-        return '<option value="'+sp.id+'"'+(sp.id==currentSpool?' selected':'')+'>'+
+        return '<option value="'+escHtml(sp.id)+'"'+(sp.id==currentSpool?' selected':'')+'>'+
                escHtml('#'+sp.id+' '+vendor+name+rem)+'</option>';
       }).join('');
       return '<div style="display:flex;align-items:center;gap:8px;font-size:12px">'+
@@ -360,8 +371,8 @@ function renderPrinterDropdown(){
       menu.innerHTML=_printers.map(function(p){
         var active=_activePrinter&&String(p.id)===String(_activePrinter.id);
         var num=p.id;
-        return '<a href="'+((p.bridge_url||'').replace(/\/+$/,''))+'/printer'+num+'" style="display:block;padding:10px 14px;color:'+(active?'var(--accent)':'var(--txt)')+';text-decoration:none;font-size:13px;border-bottom:1px solid var(--border)" '+(active?'style="font-weight:600"':'')+'>'+
-          (active?'▶ ':'')+p.name+'</a>';
+        return '<a href="'+escHtml((p.bridge_url||'').replace(/\/+$/,''))+'/printer'+num+'" style="display:block;padding:10px 14px;color:'+(active?'var(--accent)':'var(--txt)')+';text-decoration:none;font-size:13px;border-bottom:1px solid var(--border)" '+(active?'style="font-weight:600"':'')+'>'+
+          (active?'▶ ':'')+escHtml(p.name)+'</a>';
       }).join('');
     }
   } else {
@@ -810,7 +821,9 @@ function clearLogBadge(){
   logBadgeCount=0;
   ['log-badge','log-badge-bot'].forEach(function(id){var b=document.getElementById(id);if(b)b.style.display='none';});
 }
-function escHtml(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function escHtml(s){return _escAttr(s);}
+function _escJs(s){return _escAttr(String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\r/g,'\\r').replace(/\n/g,'\\n'));}
+function _safeColor(s){return /^#[0-9a-f]{3,8}$/i.test(s)?s:'#888888';}
 // SSE server-log stream
 (function(){
   function connect(){
@@ -844,8 +857,8 @@ function applyState(){
   if(pauseBanner){
     if(s.pause_msg && s.print_state==='paused'){
       var codePart = (s.error_code==0) ? ' ' :
-        ' [<a href="https://wiki.anycubic.com/en/error-codes/'+s.error_code+'-code" target="_blank">'+s.error_code+'</a>] ';
-      pauseBanner.innerHTML='⏸ '+tr('lbl_pause_reason')+codePart+s.pause_msg;
+        ' [<a href="https://wiki.anycubic.com/en/error-codes/'+encodeURIComponent(s.error_code)+'-code" target="_blank">'+escHtml(s.error_code)+'</a>] ';
+      pauseBanner.innerHTML='⏸ '+tr('lbl_pause_reason')+codePart+escHtml(s.pause_msg);
       pauseBanner.style.display='block';
     }else{
       pauseBanner.style.display='none';
@@ -1062,7 +1075,7 @@ function applyState(){
         var slot=e.slot;var i=e.arrIdx;
         var empty=slot.status!==5;
         var rgb=empty?[80,80,80]:(Array.isArray(slot.color)?slot.color:[128,128,128]);
-        var col='rgb('+rgb[0]+','+rgb[1]+','+rgb[2]+')';
+        var col='rgb('+rgb.slice(0,3).map(function(c){return Math.max(0,Math.min(255,Number(c)||0));}).join(',')+')';
         var globalIdx=slot.global_index!=null?slot.global_index:i;
         var active=slot.status===1||slot.active;
         var loaded=(s.ams_loaded_slot!=null&&s.ams_loaded_slot>=0&&globalIdx===s.ams_loaded_slot);
@@ -1079,7 +1092,7 @@ function applyState(){
         var vendorBadge='';
         if(!empty && profile && profile.vendor){
           var tt=(profile.name||'')+(profile.id?' ('+profile.id+')':'');
-          vendorBadge='<div class="slot-label" style="font-size:9px;color:var(--accent);font-weight:600;margin-top:1px" title="'+tt+'">'+profile.vendor+'</div>';
+          vendorBadge='<div class="slot-label" style="font-size:9px;color:var(--accent);font-weight:600;margin-top:1px" title="'+escHtml(tt)+'">'+escHtml(profile.vendor)+'</div>';
         }
         var spoolSel='';
         if(_spoolmanStatus.configured&&!empty&&_spoolmanSpools.length){
@@ -1088,7 +1101,7 @@ function applyState(){
             var vendor=sp.filament&&sp.filament.vendor?sp.filament.vendor.name+' ':'';
             var name=sp.filament?sp.filament.name:'#'+sp.id;
             var rem=sp.remaining_weight!=null?' '+sp.remaining_weight.toFixed(0)+'g':'';
-            return '<option value="'+sp.id+'"'+(String(sp.id)==String(curSpool)?' selected':'')+'>'+
+            return '<option value="'+escHtml(sp.id)+'"'+(String(sp.id)==String(curSpool)?' selected':'')+'>'+
                    escHtml(vendor+name+rem)+'</option>';
           }).join('');
           spoolSel='<div onclick="event.stopPropagation()" style="margin-top:6px;border-top:1px solid rgba(255,255,255,.07);padding-top:5px">'
@@ -1097,13 +1110,13 @@ function applyState(){
             +'style="width:100%;padding:3px 5px;font-size:10px;border-radius:5px;border:1px solid var(--border);background:var(--card);color:var(--txt);cursor:pointer">'+spoolOpts+'</select>'
             +'</div>';
         }
-        html+='<div class="ams-slot'+(active?' active':'')+(loaded?' loaded':'')+(activity?' '+activity:'')+(empty?' empty':'')
+        html+='<div class="ams-slot'+(active?' active':'')+(loaded?' loaded':'')+(activity?' '+escHtml(activity):'')+(empty?' empty':'')
           +'" style="--slot-color:'+col+';opacity:'+(empty?0.4:1)+';cursor:pointer" onclick="openSlotEdit('+i+')">'
           +'<div class="slot-circle" style="background:'+col+'"></div>'
-          +'<div class="slot-material" title="'+(empty?'':genericType)+'">'+materialLabel+'</div>'
+          +'<div class="slot-material" title="'+escHtml(empty?'':genericType)+'">'+escHtml(materialLabel)+'</div>'
           +vendorBadge
           +'<div class="slot-label">'+slotLabel+'</div>'
-          +'<div class="slot-label" style="font-size:10px;color:var(--txt2)">'+pct+'</div>'
+          +'<div class="slot-label" style="font-size:10px;color:var(--txt2)">'+escHtml(pct)+'</div>'
           +spoolSel
           +'<div style="font-size:9px;color:var(--txt2);margin-top:2px">✏</div>'
           +'</div>';
@@ -1265,10 +1278,10 @@ function renderFilamentMapping(map){
   var rows='';
   for(var i=0;i<4;i++){
     var m=map[i]||map[String(i)]||{};
-    var idHint=m.id?' <span style="color:var(--txt2);font-size:11px">('+m.id+')</span>':'';
+    var idHint=m.id?' <span style="color:var(--txt2);font-size:11px">('+escHtml(m.id)+')</span>':'';
     rows+='<div class="modal-field" style="margin-bottom:8px">'
       +'<label>Slot '+(i+1)+idHint+'</label>'
-      +'<select id="fmap-'+i+'" data-vendor="'+(m.vendor||'')+'" data-name="'+(m.name||'')+'" style="width:100%"></select>'
+      +'<select id="fmap-'+i+'" data-vendor="'+escHtml(m.vendor||'')+'" data-name="'+escHtml(m.name||'')+'" style="width:100%"></select>'
       +'</div>';
   }
   el.innerHTML=rows;
@@ -1359,9 +1372,9 @@ function renderVendorChecklist(){
     if(q)vendors=vendors.filter(function(v){return v.toLowerCase().indexOf(q)>=0;});
     el.innerHTML=vendors.map(function(v){
       var ck=_vendorChecklistSel[v]?'checked':'';
-      var safe=v.replace(/"/g,'&quot;');
+      var safe=escHtml(v);
       return '<label style="display:flex;align-items:center;gap:8px;padding:3px 0;cursor:pointer;font-size:13px">'
-        +'<input type="checkbox" data-vendor="'+safe+'" '+ck+' onchange="_vendorCheck(this)" style="width:auto;margin:0"> '+v+'</label>';
+        +'<input type="checkbox" data-vendor="'+safe+'" '+ck+' onchange="_vendorCheck(this)" style="width:auto;margin:0"> '+escHtml(v)+'</label>';
     }).join('')||'<i style="color:var(--txt2)">–</i>';
   });
 }
@@ -1392,7 +1405,7 @@ function renderSpoolmanSlotCard(){
         var vendor=sp.filament&&sp.filament.vendor?sp.filament.vendor.name+' ':'';
         var name=sp.filament?sp.filament.name:'Spool #'+sp.id;
         var mat2=sp.filament&&sp.filament.material?' · '+sp.filament.material:'';
-        return '<option value="'+sp.id+'"'+(String(sp.id)==String(current)?' selected':'')+'>'+
+        return '<option value="'+escHtml(sp.id)+'"'+(String(sp.id)==String(current)?' selected':'')+'>'+
                escHtml('#'+sp.id+' '+vendor+name+mat2+rem)+'</option>';
       }).join('');
       return '<div style="display:flex;align-items:center;gap:8px;font-size:12px">'+
@@ -1449,8 +1462,8 @@ function refreshUserProfileList(){
     listEl.innerHTML=profs.map(function(p){
       var label=p.vendor+' / '+p.name+' ('+p.type+')';
       return '<div style="display:flex;justify-content:space-between;align-items:center;padding:3px 0;border-bottom:1px solid var(--border)">'
-        +'<span>★ '+label+'</span>'
-        +'<button onclick="deleteUserProfile(\''+encodeURIComponent(p.vendor)+'\',\''+encodeURIComponent(p.name)+'\')" '
+        +'<span>★ '+escHtml(label)+'</span>'
+        +'<button onclick="deleteUserProfile(\''+_escJs(encodeURIComponent(p.vendor))+'\',\''+_escJs(encodeURIComponent(p.name))+'\')" '
         +'style="background:none;border:none;color:var(--err);cursor:pointer;font-size:14px" title="löschen">🗑</button>'
         +'</div>';
     }).join('');
@@ -1486,8 +1499,8 @@ function refreshImportDialogList(){
     el.innerHTML=profs.map(function(p){
       var label=p.vendor+' / '+p.name+' ('+p.type+')';
       return '<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 6px;border-bottom:1px solid var(--border)">'
-        +'<span>★ '+label+'</span>'
-        +'<button onclick="deleteUserProfile(\''+encodeURIComponent(p.vendor)+'\',\''+encodeURIComponent(p.name)+'\')" '
+        +'<span>★ '+escHtml(label)+'</span>'
+        +'<button onclick="deleteUserProfile(\''+_escJs(encodeURIComponent(p.vendor))+'\',\''+_escJs(encodeURIComponent(p.name))+'\')" '
         +'style="background:none;border:none;color:var(--err);cursor:pointer;font-size:14px" title="löschen">🗑</button>'
         +'</div>';
     }).join('');
@@ -2958,7 +2971,7 @@ function renderStore(){
   empty.style.display='none';
   grid.innerHTML=files.map(function(f){
     var thumb=f.thumbnail_b64
-      ? '<img src="data:image/png;base64,'+f.thumbnail_b64+'" style="width:100%;height:130px;object-fit:cover;border-radius:6px;display:block;margin-bottom:8px">'
+      ? '<img src="data:image/png;base64,'+escHtml(f.thumbnail_b64)+'" style="width:100%;height:130px;object-fit:cover;border-radius:6px;display:block;margin-bottom:8px">'
       : '<div style="width:100%;height:130px;background:var(--raised);border-radius:6px;display:flex;align-items:center;justify-content:center;margin-bottom:8px;font-size:32px">🖨</div>';
     var name=f.filename.length>28?f.filename.slice(0,25)+'…':f.filename;
     var date=f.uploaded_at?f.uploaded_at.replace('T',' ').slice(0,16):'';
@@ -2984,23 +2997,23 @@ function renderStore(){
       'border-radius:50%;background:rgba(255,255,255,.85);z-index:2;display:flex;'+
       'align-items:center;justify-content:center">'+
       '<input type="checkbox" class="store-card-cb" '+(isSelected?'checked':'')+
-      ' onclick="event.stopPropagation();storeToggleSelect(\''+f.id+'\')" '+
+      ' onclick="event.stopPropagation();storeToggleSelect(\''+_escJs(f.id)+'\')" '+
       'style="width:16px;height:16px;margin:0"></span>';
-    var cardClick=_storeSelectMode?'onclick="storeToggleSelect(\''+f.id+'\')" style="cursor:pointer;position:relative;background:var(--raised);border-radius:8px;'+selectBorder+';display:flex;flex-direction:column"':
+    var cardClick=_storeSelectMode?'onclick="storeToggleSelect(\''+_escJs(f.id)+'\')" style="cursor:pointer;position:relative;background:var(--raised);border-radius:8px;'+selectBorder+';display:flex;flex-direction:column"':
       'style="position:relative;background:var(--raised);border-radius:8px;'+selectBorder+';display:flex;flex-direction:column"';
     return '<div '+cardClick+'>'+
       checkbox+
       thumb+
-      '<div title="'+f.filename+'" style="font-size:12px;font-weight:600;margin-bottom:4px;color:var(--txt)">'+name+statusBadge+'</div>'+
+      '<div title="'+escHtml(f.filename)+'" style="font-size:12px;font-weight:600;margin-bottom:4px;color:var(--txt)">'+escHtml(name)+statusBadge+'</div>'+
       lastInfo+
       '<div style="font-size:11px;color:var(--txt2);margin-bottom:2px">⏱ '+T.store_estimate+': '+est+'</div>'+
       '<div style="font-size:11px;color:var(--txt2);margin-bottom:8px">📅 '+date+'</div>'+
       '<div style="display:flex;gap:6px;margin-top:auto">'+
-        '<button onclick="event.stopPropagation();storePrint(\''+f.id+'\',\''+f.filename.replace(/'/g,"\\'")+'\')" '+
+        '<button onclick="event.stopPropagation();storePrint(\''+_escJs(f.id)+'\',\''+_escJs(f.filename)+'\')" '+
           'style="flex:1;font-size:12px;padding:5px;background:var(--accent);color:#fff;border:none;border-radius:6px;cursor:pointer">'+T.store_print+'</button>'+
-        '<button onclick="event.stopPropagation();storeDownload(\''+f.id+'\')" title="'+T.store_download+'" '+
+        '<button onclick="event.stopPropagation();storeDownload(\''+_escJs(f.id)+'\')" title="'+T.store_download+'" '+
           'style="font-size:12px;padding:5px 8px;background:var(--raised);border:1px solid var(--border);border-radius:6px;color:var(--txt2);cursor:pointer">⬇</button>'+
-        '<button onclick="event.stopPropagation();storeDelete(\''+f.id+'\')" '+
+        '<button onclick="event.stopPropagation();storeDelete(\''+_escJs(f.id)+'\')" '+
           'style="font-size:12px;padding:5px 8px;background:var(--raised);border:1px solid var(--border);border-radius:6px;color:var(--txt2);cursor:pointer">🗑</button>'+
       '</div>'+
     '</div>';
@@ -3141,23 +3154,23 @@ function renderPrinterFiles(){
       'border-radius:50%;background:rgba(255,255,255,.85);z-index:2;display:flex;'+
       'align-items:center;justify-content:center">'+
       '<input type="checkbox" class="store-card-cb" '+(isSelected?'checked':'')+
-      ' onclick="event.stopPropagation();printerFileToggleSelect(\''+f.filename.replace(/'/g,"\\'")+'\')" '+
+      ' onclick="event.stopPropagation();printerFileToggleSelect(\''+_escJs(f.filename)+'\')" '+
       'style="width:16px;height:16px;margin:0"></span>';
-    var cardClick=_printerFilesSelectMode?'onclick="printerFileToggleSelect(\''+f.filename.replace(/'/g,"\\'")+'\')" style="cursor:pointer;position:relative;background:var(--raised);border-radius:8px;'+selectBorder+';display:flex;flex-direction:column"':
+    var cardClick=_printerFilesSelectMode?'onclick="printerFileToggleSelect(\''+_escJs(f.filename)+'\')" style="cursor:pointer;position:relative;background:var(--raised);border-radius:8px;'+selectBorder+';display:flex;flex-direction:column"':
       'style="position:relative;background:var(--raised);border-radius:8px;'+selectBorder+';display:flex;flex-direction:column"';
     var thumbId='pft-'+idx;
     var cachedThumb=_printerThumbCache[f.filename];
     var thumbHtml=cachedThumb
-      ? '<img id="'+thumbId+'" src="data:image/png;base64,'+cachedThumb+'" style="width:100%;height:60px;object-fit:contain;border-radius:6px;background:var(--raised);margin-bottom:8px">'
+      ? '<img id="'+thumbId+'" src="data:image/png;base64,'+escHtml(cachedThumb)+'" style="width:100%;height:60px;object-fit:contain;border-radius:6px;background:var(--raised);margin-bottom:8px">'
       : '<div id="'+thumbId+'" data-filename="'+encodeURIComponent(f.filename)+'" style="width:100%;height:60px;background:var(--raised);border-radius:6px;display:flex;align-items:center;justify-content:center;margin-bottom:8px;font-size:28px">🖨</div>';
     return '<div '+cardClick+'>'+
       checkbox+
       thumbHtml+
-      '<div title="'+f.filename+'" style="font-size:12px;font-weight:600;margin-bottom:4px;color:var(--txt)">'+name+'</div>'+
+      '<div title="'+escHtml(f.filename)+'" style="font-size:12px;font-weight:600;margin-bottom:4px;color:var(--txt)">'+escHtml(name)+'</div>'+
       '<div style="font-size:11px;color:var(--txt2);margin-bottom:2px">💾 '+sizeKb+'</div>'+
       '<div style="font-size:11px;color:var(--txt2);margin-bottom:8px">📅 '+date+'</div>'+
       '<div style="display:flex;gap:6px;margin-top:auto">'+
-        '<button onclick="event.stopPropagation();printerFileDelete(\''+f.filename.replace(/'/g,"\\'")+'\')" '+
+        '<button onclick="event.stopPropagation();printerFileDelete(\''+_escJs(f.filename)+'\')" '+
           'style="flex:1;font-size:12px;padding:5px 8px;background:var(--raised);border:1px solid var(--border);border-radius:6px;color:var(--txt2);cursor:pointer">🗑</button>'+
       '</div>'+
     '</div>';
@@ -3421,7 +3434,7 @@ function _showMismatchWarn(mismatches){
       return '⚠ '+slot+': GCode needs '+m.gcode_material+' — slot is empty';
     return '⚠ '+slot+': GCode needs '+m.gcode_material+', loaded: '+(m.ams_material||'?');
   });
-  el.innerHTML='<strong>Filament mismatch detected</strong><br>'+lines.join('<br>');
+  el.innerHTML='<strong>Filament mismatch detected</strong><br>'+lines.map(escHtml).join('<br>');
   el.style.display='';
 }
 function startReadyFileWithSlots(filename,_autoOpen,_mismatch){
@@ -3652,8 +3665,8 @@ function openFilamentDialog(slots){
       var defaultSlot=compatible.find(function(s){return s.slot_index===defaultSlotIndex;})||null;
       var opts=compatible.map(function(s){
         var sel=(defaultSlot&&s.slot_index===defaultSlot.slot_index)?'selected':'';
-        return '<option value="'+s.slot_index+'" data-color="'+s.color_hex+'" data-material="'+s.material+'" data-profile="'+_escAttr(_slotProfileLabel(s))+'" '+sel+'>'+
-          '● '+T.fd_slot+' '+(s.slot_index+1)+' · '+_slotProfileLabel(s)+'</option>';
+        return '<option value="'+s.slot_index+'" data-color="'+_safeColor(s.color_hex)+'" data-material="'+escHtml(s.material)+'" data-profile="'+_escAttr(_slotProfileLabel(s))+'" '+sel+'>'+
+          '● '+T.fd_slot+' '+(s.slot_index+1)+' · '+escHtml(_slotProfileLabel(s))+'</option>';
       }).join('');
       if(!compatible.length){
         opts='<option value="-1" data-color="#888888" data-material="" selected>⚠ '+T.fd_no_matching_material+'</option>';
@@ -3666,12 +3679,12 @@ function openFilamentDialog(slots){
         ? '<span style="font-size:10px;color:var(--ok);font-weight:700;min-width:32px">'+T.fd_used+'</span>'
         : '<span style="font-size:10px;color:var(--txt2);font-weight:700;min-width:32px;opacity:.75">'+T.fd_used+'</span>';
       return '<div style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:6px;background:var(--raised);border:1px solid var(--border)">'+
-        '<span style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:6px;background:'+gc.color_hex+';color:'+txt+';font-weight:700;font-size:13px;border:1px solid var(--border);flex-shrink:0">'+(i+1)+'</span>'+
-        '<span style="font-size:11px;color:var(--txt2);min-width:36px">'+gc.material+'</span>'+
+        '<span style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:6px;background:'+_safeColor(gc.color_hex)+';color:'+txt+';font-weight:700;font-size:13px;border:1px solid var(--border);flex-shrink:0">'+(i+1)+'</span>'+
+        '<span style="font-size:11px;color:var(--txt2);min-width:36px">'+escHtml(gc.material)+'</span>'+
         usedBadge+
         '<span style="font-size:16px;color:var(--txt2)">→</span>'+
-        '<span class="fd-slot-marker" data-for-paint="'+i+'" title="'+_escAttr(defaultSlot?_slotProfileLabel(defaultSlot):'')+'" style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:5px;background:'+slotColor+';color:'+slotTxt+';font-weight:700;font-size:12px;border:1px solid var(--border);flex-shrink:0">'+(defaultSlot?defaultSlot.slot_index+1:'?')+'</span>'+
-        '<select data-paint="'+i+'" data-paint-color="'+gc.color_hex+'" data-is-used="'+(isUsed?'1':'0')+'" data-has-compatible="'+(compatible.length?'1':'0')+'" '+(compatible.length?'':'disabled')+' onchange="_updateSlotMarker(this)" style="flex:1;min-width:0;padding:4px 6px;border-radius:6px;border:1px solid var(--border);background:var(--raised);color:var(--txt);font-size:12px">'+
+        '<span class="fd-slot-marker" data-for-paint="'+i+'" title="'+_escAttr(defaultSlot?_slotProfileLabel(defaultSlot):'')+'" style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:5px;background:'+_safeColor(slotColor)+';color:'+slotTxt+';font-weight:700;font-size:12px;border:1px solid var(--border);flex-shrink:0">'+(defaultSlot?defaultSlot.slot_index+1:'?')+'</span>'+
+        '<select data-paint="'+i+'" data-paint-color="'+_safeColor(gc.color_hex)+'" data-is-used="'+(isUsed?'1':'0')+'" data-has-compatible="'+(compatible.length?'1':'0')+'" '+(compatible.length?'':'disabled')+' onchange="_updateSlotMarker(this)" style="flex:1;min-width:0;padding:4px 6px;border-radius:6px;border:1px solid var(--border);background:var(--raised);color:var(--txt);font-size:12px">'+
         opts+'</select>'+
       '</div>';
     }).join('');
@@ -3803,7 +3816,7 @@ function renderObjectChecklist(){
     if(m)label=m[1]+' #'+(parseInt(m[2])+1)+(m[3]!=='0'?' ('+(parseInt(m[3])+1)+')':'');
     return '<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;background:var(--raised);border:1px solid var(--border);cursor:pointer;font-size:12px">'+
       '<input type="checkbox" data-idx="'+i+'" '+(o.skip?'checked':'')+' onchange="_toggleObjectSkip('+i+',this.checked)">'+
-      '<span style="word-break:break-all">'+label+'</span>'+
+      '<span style="word-break:break-all">'+escHtml(label)+'</span>'+
       '</label>';
   }).join('');
 }
@@ -3820,13 +3833,30 @@ function toggleFdObjects(){
   body.style.display=open?'none':'block';
   if(arrow)arrow.style.transform=open?'':'rotate(90deg)';
 }
+// Printer SVGs are drawings, never active documents. Retain geometry only.
+function _setObjectSvg(box, text){
+  var doc=new DOMParser().parseFromString(text,'image/svg+xml');
+  var svg=doc.documentElement;
+  box.replaceChildren();
+  if(svg.localName!=='svg'||svg.namespaceURI!=='http://www.w3.org/2000/svg')return;
+  var tags=['svg','g','path','polygon','polyline','rect','circle','ellipse','line','title','desc'];
+  var attrs=['id','viewBox','width','height','d','points','transform','x','y','x1','x2','y1','y2','cx','cy','r','rx','ry','opacity','fill-opacity','stroke-opacity','stroke-width','fill-rule','stroke-linecap','stroke-linejoin'];
+  [svg].concat(Array.from(svg.querySelectorAll('*'))).forEach(function(el){
+    if(tags.indexOf(el.localName)<0||el.namespaceURI!==svg.namespaceURI){el.remove();return;}
+    Array.from(el.attributes).forEach(function(a){
+      var color=(a.name==='fill'||a.name==='stroke')&&/^(#[0-9a-f]{3,8}|none|currentColor|[a-z]+)$/i.test(a.value);
+      if(!color&&attrs.indexOf(a.name)<0)el.removeAttributeNode(a);
+    });
+  });
+  box.appendChild(document.importNode(svg,true));
+}
 function renderObjectSvg(){
   var box=document.getElementById('fd-objects-svg');
   if(!box)return;
   if(!_printObjectsSvg||!_printObjects.length){box.style.display='none';box.innerHTML='';return;}
   box.style.display='block';
   var svg=''; try{ svg=atob(_printObjectsSvg);}catch(e){ box.style.display='none'; return; }
-  box.innerHTML=svg;
+  _setObjectSvg(box,svg);
   var svgEl=box.querySelector('svg');
   if(!svgEl)return;
   svgEl.style.width='100%'; svgEl.style.maxHeight='200px'; svgEl.style.height='auto';
@@ -3909,7 +3939,7 @@ function renderSkipList(){
     var note=o.skipped?'<span style="font-size:11px;color:var(--warn);margin-left:auto">'+tr('skip_already')+'</span>':'';
     return '<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;background:var(--raised);border:1px solid var(--border);font-size:12px;'+(o.skipped?'opacity:0.5':'')+'">'+
       '<input type="checkbox" data-idx="'+i+'" '+(o.willSkip?'checked':'')+' '+dis+' onchange="_toggleWillSkip('+i+',this.checked)">'+
-      '<span style="word-break:break-all">'+label+'</span>'+note+
+      '<span style="word-break:break-all">'+escHtml(label)+'</span>'+note+
       '</label>';
   }).join('');
 }
@@ -3921,7 +3951,7 @@ function renderSkipSvg(){
   // SVG aus base64 dekodieren
   var svg='';
   try{ svg=atob(_skipSvg); }catch(e){ box.style.display='none'; return; }
-  box.innerHTML=svg;
+  _setObjectSvg(box,svg);
   // Polygone interaktiv machen: jeder <g id="..."> entspricht einem Objekt
   var svgEl=box.querySelector('svg');
   if(!svgEl)return;
@@ -4064,10 +4094,10 @@ function loadPrinterTab(){
         var nt=online&&s.nozzle_temp?s.nozzle_temp.toFixed(1):'–';
         var bt=online&&s.bed_temp?s.bed_temp.toFixed(1):'–';
         var border=isActive?'2px solid var(--accent)':'1px solid var(--border)';
-        var nameEsc=String(p.name).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+        var nameEsc=_escJs(p.name);
         return '<div style="background:var(--raised);border:'+border+';border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:8px">'+
           '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">'+
-            '<span style="font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🖨 '+p.name+'</span>'+
+            '<span style="font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🖨 '+escHtml(p.name)+'</span>'+
             '<span style="display:flex;align-items:center;gap:8px;flex-shrink:0">'+
               (isActive?'<span style="font-size:11px;color:var(--accent);font-weight:600">'+T.printers_active+'</span>':'')+
               (p.has_power_control?'<button id="power-btn-'+printerNum+'" onclick="togglePrinterPower(\''+printerNum+'\')" title="'+T.printers_power+'" style="background:none;border:none;color:var(--txt2);font-size:16px;cursor:pointer;line-height:1;padding:0">🔌</button>':'')+
@@ -4076,15 +4106,15 @@ function loadPrinterTab(){
           '</div>'+
           '<div style="display:flex;align-items:center;gap:6px">'+
             '<span style="width:8px;height:8px;border-radius:50%;background:'+stateColor+';display:inline-block"></span>'+
-            '<span style="font-size:13px;color:var(--txt2)">'+stateLabel+'</span>'+
+            '<span style="font-size:13px;color:var(--txt2)">'+escHtml(stateLabel)+'</span>'+
           '</div>'+
-          (p.printer_ip?'<div style="font-size:12px;color:var(--txt2)">🌐 '+p.printer_ip+'</div>':'')+
-          (filename?'<div style="font-size:12px;color:var(--txt2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="'+filename+'">📄 '+filename+'</div>':'')+
+          (p.printer_ip?'<div style="font-size:12px;color:var(--txt2)">🌐 '+escHtml(p.printer_ip)+'</div>':'')+
+          (filename?'<div style="font-size:12px;color:var(--txt2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="'+escHtml(filename)+'">📄 '+escHtml(filename)+'</div>':'')+
           (progress!==null?'<div style="background:var(--border);border-radius:4px;height:6px;overflow:hidden"><div style="background:var(--accent);height:100%;width:'+progress+'%"></div></div>':'')+
           '<div style="font-size:12px;color:var(--txt2);display:flex;gap:12px">'+
             '<span>🌡 '+nt+'°C</span><span>🛏 '+bt+'°C</span>'+
           '</div>'+
-          (!isActive?'<a href="'+url+'/printer'+printerNum+'" style="display:block;text-align:center;padding:7px;background:var(--accent);color:#fff;border-radius:7px;font-size:13px;font-weight:600;text-decoration:none;margin-top:4px">'+T.printers_switch+'</a>':'<div style="text-align:center;padding:7px;font-size:12px;color:var(--txt2)">'+T.printers_current+'</div>')+
+          (!isActive?'<a href="'+escHtml(url)+'/printer'+printerNum+'" style="display:block;text-align:center;padding:7px;background:var(--accent);color:#fff;border-radius:7px;font-size:13px;font-weight:600;text-decoration:none;margin-top:4px">'+T.printers_switch+'</a>':'<div style="text-align:center;padding:7px;font-size:12px;color:var(--txt2)">'+T.printers_current+'</div>')+
         '</div>';
       }).join('');
       results.forEach(function(res){
@@ -4092,7 +4122,7 @@ function loadPrinterTab(){
       });
     });
   }).catch(function(e){
-    if(grid)grid.innerHTML='<div style="color:var(--err);font-size:13px;padding:20px">Fehler: '+e+'</div>';
+    if(grid)grid.innerHTML='<div style="color:var(--err);font-size:13px;padding:20px">Fehler: '+escHtml(e)+'</div>';
   });
 }
 

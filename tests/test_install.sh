@@ -43,7 +43,7 @@ cd "$WORK_DIR/KX-Bridge-Release"
 # ── Schritt 2: Erwartete Dateien vorhanden ────────────────────────────────────
 echo "[2/5] Prüfe Dateien im Repo ..."
 for f in start.sh docker-compose.yml Dockerfile kobrax_moonraker_bridge.py \
-          anycubic_slicer.crt anycubic_slicer.key .env.example; do
+          config.ini.example .env.example; do
     [[ -f "$f" ]] && ok "$f vorhanden" || fail "$f FEHLT"
 done
 

@@ -9,26 +9,24 @@ jobs:
   lint-and-test:
     runs-on: server-runner
     steps:
-      - name: Checkout
+      - name: Checkout PR head
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          if [ -d .git ]; then
-            git fetch origin
-            git reset --hard origin/nightly
-            git clean -fd
-          else
-            git clone --depth=1 --branch nightly https://gitea.it-drui.de/viewit/KX-Bridge-Release.git .
-          fi
+          test -n "$PR_HEAD_SHA"
+          test -d .git || git init
+          git remote remove origin 2>/dev/null || true
+          git remote add origin https://gitea.it-drui.de/viewit/KX-Bridge-Release.git
+          git fetch --depth=1 origin "$PR_HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          git clean -fd
+          test "$(git rev-parse HEAD)" = "$PR_HEAD_SHA"
 
-      - name: Dependencies installieren
-        run: pip3 install -r requirements.txt
+      - name: Install test dependencies
+        run: python3 -m pip install -r requirements-dev.txt
 
-      - name: Lint
-        run: |
-          pip3 install flake8
-          flake8 *.py --max-line-length=120 --extend-ignore=E501
+      - name: Check Python syntax
+        run: python3 -m compileall -q *.py
 
       - name: Tests
-        run: |
-          pip3 install pytest
-          pytest tests/ -v
-        if: ${{ hashFiles('tests/') != '' }}
+        run: python3 -m pytest tests/ -q

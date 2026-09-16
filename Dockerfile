@@ -12,15 +12,13 @@ COPY kobrax_moonraker_bridge.py .
 COPY web/ ./web/
 # Statische Daten (orca_filaments.json etc.) liegen in /app/static/, NICHT in
 # /app/data/ — letzteres wird vom User als Volume gemountet (Runtime-State).
-COPY data/ ./static/
+COPY data/orca_filaments.json ./static/orca_filaments.json
 COPY config_loader.py .
 COPY env_loader.py .
 COPY kobrax_client.py .
 COPY orca_filaments.py .
 COPY VERSION .
-COPY anycubic_slicer.crt .
-COPY anycubic_slicer.key .
-COPY config/config.ini.example /app/config/config.ini.example
+COPY config.ini.example /app/config/config.ini.example
 
 # config/ ist ein Volume-Mountpoint – beim Start wird config.ini aus .env migriert
 # falls noch keine config.ini vorhanden ist.

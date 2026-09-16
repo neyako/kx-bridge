@@ -369,18 +369,19 @@ def main():
     parser.add_argument("--write-env",  action="store_true",
                         help="Write found credentials to .env file")
     parser.add_argument("--env-file",   default=None,
-                        help="Path to .env file (default: ../.env relative to this script)")
+                        help="Path to .env file (default: .env relative to this script)")
     parser.add_argument("--pid",        type=int, default=None,
                         help="Specify process PID directly (skips auto-detection)")
     parser.add_argument("--verbose",    action="store_true",
                         help="Show all candidates, not just the best match")
+    parser.add_argument("--show-secrets", action="store_true", help="Print credential candidates explicitly (default: redacted)")
     args = parser.parse_args()
 
     # Determine .env path
     if args.env_file:
         env_path = args.env_file
     else:
-        env_path = os.path.join(os.path.dirname(__file__), "..", ".env")
+        env_path = os.path.join(os.path.dirname(__file__), ".env")
         env_path = os.path.normpath(env_path)
 
     # Find process
@@ -419,10 +420,11 @@ def main():
             print(f"  {label:12s}  —  not found")
             return items[0][0] if items else ""
         best = items[0][0]
-        print(f"  {label:12s}  {best}  (matches: {items[0][1]})")
+        visible = args.show_secrets or label not in ("Username", "Password")
+        print(f"  {label:12s}  {best if visible else '[redacted]'}  (matches: {items[0][1]})")
         if verbose and len(items) > 1:
             for val, cnt in items[1:]:
-                print(f"  {'':12s}  {val}  (matches: {cnt})")
+                print(f"  {'':12s}  {val if visible else '[redacted]'}  (matches: {cnt})")
         return best
 
     best_user   = show("Username",   results["usernames"],  args.verbose)

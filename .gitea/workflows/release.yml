@@ -20,30 +20,16 @@ jobs:
             git clone --depth=1 --branch "$TAG" https://gitea.it-drui.de/viewit/KX-Bridge-Release.git .
           fi
 
-      - name: Install Docker CLI
+      # Provision Docker/buildx and architecture emulation on the dedicated
+      # runner host. Workflows neither download executables nor run privileged
+      # containers to modify the host's binfmt configuration.
+      - name: Check runner tools
         run: |
-          if ! command -v docker >/dev/null 2>&1; then
-            ARCH=$(uname -m)
-            if [ "$ARCH" = "x86_64" ]; then
-              DARCH="x86_64"
-              BARCH="amd64"
-            else
-              DARCH="aarch64"
-              BARCH="arm64"
-            fi
-            wget -qO- "https://download.docker.com/linux/static/stable/${DARCH}/docker-27.5.1.tgz" \
-              | tar xz --strip-components=1 -C /usr/local/bin docker/docker
-            chmod +x /usr/local/bin/docker
-            mkdir -p /usr/local/lib/docker/cli-plugins
-            wget -qO /usr/local/lib/docker/cli-plugins/docker-buildx \
-              "https://github.com/docker/buildx/releases/download/v0.23.0/buildx-v0.23.0.linux-${BARCH}"
-            chmod +x /usr/local/lib/docker/cli-plugins/docker-buildx
-          fi
+          command -v docker
           docker version --format '{{.Client.Version}}'
-
-      - name: Set up QEMU
-        run: |
-          docker run --rm --privileged tonistiigi/binfmt:latest --install all
+          docker buildx version
+          command -v curl
+          command -v jq
 
       - name: Set up buildx
         run: |

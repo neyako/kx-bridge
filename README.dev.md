@@ -145,3 +145,14 @@ keine Slicer-Anpassungen nötig.
 
 Für den produktiven Einsatz bitte die stabile Version verwenden:
 [→ Zum stabilen Release](https://gitea.it-drui.de/viewit/KX-Bridge-Release/releases)
+
+## Runner prerequisites
+
+Use a dedicated disposable runner for PR code, with no deployment secrets or
+host Docker socket. PR checks fetch and test the submitted head SHA. Install
+`requirements-dev.txt` for the Python checks.
+
+Release/nightly runners must have Docker, buildx, curl and jq installed by
+the administrator. Provision ARM emulation or native ARM build workers there
+before a multi-platform build. Workflows no longer download tool binaries or
+start a privileged `binfmt:latest` container to mutate the runner host.

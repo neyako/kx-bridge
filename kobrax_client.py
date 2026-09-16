@@ -30,19 +30,24 @@ import os
 import select
 import socket
 import ssl
+import http.client
+from urllib.parse import urlsplit, parse_qs
 import sys
 import threading
 import time
 import uuid
 from datetime import datetime
 
-import env_loader
+import config_loader as env_loader
 
 log = logging.getLogger("kobrax.mqtt")
 
 _SCRIPT_DIR = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
-CERT_FILE = os.path.join(_SCRIPT_DIR, "anycubic_slicer.crt")
-KEY_FILE  = os.path.join(_SCRIPT_DIR, "anycubic_slicer.key")
+_env_get = getattr(env_loader, "get", lambda key, default="": os.environ.get(key, default))
+CERT_FILE = (_env_get("MQTT_CERT_FILE", "") or os.path.join(_SCRIPT_DIR, "anycubic_slicer.crt"))
+KEY_FILE  = (_env_get("MQTT_KEY_FILE", "") or os.path.join(_SCRIPT_DIR, "anycubic_slicer.key"))
+CA_FILE   = _env_get("MQTT_CA_FILE", "")
+TLS_FINGERPRINT = _env_get("MQTT_TLS_FINGERPRINT", "").replace(":", "").lower()
 
 
 # ---------------------------------------------------------------------------
@@ -221,14 +226,20 @@ class KobraXClient:
     def _do_connect(self):
         if not os.path.exists(CERT_FILE) or not os.path.exists(KEY_FILE):
             raise FileNotFoundError(
-                f"TLS-Zertifikate fehlen: anycubic_slicer.crt + anycubic_slicer.key "
-                f"must sit next to the kx-bridge binary ({_SCRIPT_DIR}/). "
-                f"Download anycubic-certs.zip from the Gitea release and extract "
-                f"the files there."
+                "Supply local Anycubic TLS client files using MQTT_CERT_FILE and "
+                "MQTT_KEY_FILE (or connection.cert_file/key_file in config.ini)"
             )
+        if TLS_FINGERPRINT and (len(TLS_FINGERPRINT) != 64 or any(c not in "0123456789abcdef" for c in TLS_FINGERPRINT)):
+            raise ValueError("MQTT_TLS_FINGERPRINT must contain 64 SHA-256 hex digits")
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         ctx.check_hostname = False
-        ctx.verify_mode    = ssl.CERT_NONE
+        if CA_FILE:
+            ctx.load_verify_locations(CA_FILE)
+            ctx.verify_mode = ssl.CERT_REQUIRED
+        else:
+            # The printer presents a private CA. Verification remains opt-in
+            # until a CA file or SHA-256 fingerprint is configured.
+            ctx.verify_mode = ssl.CERT_NONE
         ctx.set_ciphers("DEFAULT:@SECLEVEL=0")
         ctx.load_cert_chain(CERT_FILE, KEY_FILE)
 
@@ -239,6 +250,12 @@ class KobraXClient:
         raw      = socket.create_connection(_ai[0][4], timeout=5)
         _enable_tcp_keepalive(raw)
         new_sock = ctx.wrap_socket(raw)
+        if TLS_FINGERPRINT:
+            import hashlib as _hashlib
+            actual = _hashlib.sha256(new_sock.getpeercert(binary_form=True)).hexdigest().lower()
+            if actual != TLS_FINGERPRINT:
+                new_sock.close()
+                raise ssl.SSLError("Anycubic MQTT TLS fingerprint mismatch")
         log.info("TLS connected  cipher=%s", new_sock.cipher()[0])
 
         new_sock.sendall(_build_connect(self.client_id, self.username, self.password))
@@ -758,88 +775,78 @@ class KobraXClient:
                 raise RuntimeError("Could not get info/report for upload URL")
             upload_url = info["data"]["urls"]["fileUploadurl"]
         # parse token from URL query string
-        if "?s=" not in upload_url:
-            raise RuntimeError(f"Upload: no session token ('?s=') in upload URL: {upload_url!r}")
-        token = upload_url.split("?s=")[1]
+        parsed = urlsplit(upload_url)
+        token = (parse_qs(parsed.query).get("s") or [""])[0]
+        if not token:
+            raise RuntimeError("Upload URL has no session token")
 
-        with open(filepath, "rb") as f:
-            file_data = f.read()
-
+        if parsed.scheme != "http" or parsed.username or parsed.password:
+            raise RuntimeError("Upload URL must use printer HTTP without credentials")
         if remote_filename is None:
             remote_filename = os.path.basename(filepath)
+        if not remote_filename or any(ord(c) < 32 or c in '/\\"' for c in remote_filename):
+            raise ValueError("Invalid upload filename")
 
         boundary = "------------------------a3a050b927d92a4c"
         sep = f"--{boundary}\r\n".encode()
-        end = f"--{boundary}--\r\n".encode()
+        end = f"\r\n--{boundary}--\r\n".encode()
 
         part_filename = (
             sep +
             f'Content-Disposition: form-data; name="filename"\r\n\r\n'.encode() +
             remote_filename.encode() + b"\r\n"
         )
-        part_gcode = (
+        part_gcode_header = (
             sep +
             f'Content-Disposition: form-data; name="gcode"; filename="{remote_filename}"\r\n'
-            f'Content-Type: application/octet-stream\r\n\r\n'.encode() +
-            file_data + b"\r\n"
+            f'Content-Type: application/octet-stream\r\n\r\n'.encode()
         )
-        body = part_filename + part_gcode + end
+        file_size = os.path.getsize(filepath)
+        body_size = len(part_filename) + len(part_gcode_header) + file_size + len(end)
 
-        headers = (
-            f"POST /gcode_upload?s={token} HTTP/1.1\r\n"
-            f"Host: {self.host}:18910\r\n"
-            f"User-Agent: AnycubicSlicerNext/1.3.9.4\r\n"
-            f"Accept: */*\r\n"
-            f"X-BBL-Client-Name: AnycubicSlicerNext\r\n"
-            f"X-BBL-Client-Type: slicer\r\n"
-            f"X-BBL-Client-Version: 01.03.09.04\r\n"
-            f"X-BBL-Device-ID: {str(uuid.uuid4())}\r\n"
-            f"X-BBL-Language: de-DE\r\n"
-            f"X-BBL-OS-Type: windows\r\n"
-            f"X-BBL-OS-Version: 10.0.26200\r\n"
-            f"X-File-Length: {len(file_data)}\r\n"
-            f"Content-Type: multipart/form-data; boundary={boundary}\r\n"
-            f"Content-Length: {len(body)}\r\n"
-            f"Connection: close\r\n\r\n"
-        ).encode()
-
-        # Short connect timeout (LAN). During sendall() the socket may take
-        # as long as needed - with large files (>100 MB) and slower WiFi
-        # at the printer, pushing otherwise takes >30 s and would falsely
-        # trip the connect timeout. The read timeout afterwards is generous
-        # (the printer processes the file before replying).
-        _ai  = socket.getaddrinfo(self.host, 18910, socket.AF_INET, socket.SOCK_STREAM)
-        sock = socket.create_connection(_ai[0][4], timeout=10)
+        headers = {
+            "User-Agent": "AnycubicSlicerNext/1.3.9.4",
+            "Accept": "*/*",
+            "X-BBL-Client-Name": "AnycubicSlicerNext",
+            "X-BBL-Client-Type": "slicer",
+            "X-BBL-Client-Version": "01.03.09.04",
+            "X-BBL-Device-ID": str(uuid.uuid4()),
+            "X-BBL-Language": "de-DE",
+            "X-BBL-OS-Type": "windows",
+            "X-BBL-OS-Version": "10.0.26200",
+            "X-File-Length": str(file_size),
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Content-Length": str(body_size),
+            "Connection": "close",
+        }
+        # Send only to the configured printer, as before. The advertised URL
+        # supplies the path/session, not an arbitrary upload destination.
+        conn = http.client.HTTPConnection(self.host, parsed.port or 18910, timeout=10)
         try:
-            sock.settimeout(None)  # blocking during send
-            sock.sendall(headers + body)
-            sock.settimeout(180)
-            response = b""
-            try:
-                while True:
-                    chunk = sock.recv(65536)
-                    if not chunk:
-                        break
-                    response += chunk
-            except socket.timeout:
-                pass
+            conn.connect()
+            conn.sock.settimeout(180)
+            conn.putrequest("POST", parsed.path + ("?" + parsed.query if parsed.query else ""))
+            for name, value in headers.items():
+                conn.putheader(name, value)
+            conn.endheaders()
+            conn.send(part_filename)
+            conn.send(part_gcode_header)
+            with open(filepath, "rb") as f:
+                while chunk := f.read(1024 * 1024):
+                    conn.send(chunk)
+            conn.send(end)
+            response = conn.getresponse()
+            if not 200 <= response.status < 300:
+                raise RuntimeError(f"Printer upload returned HTTP {response.status}")
+            body = response.read(4 * 1024 * 1024 + 1)
+            if len(body) > 4 * 1024 * 1024:
+                raise RuntimeError("Printer upload response too large")
+            result = json.loads(body)
+            if not isinstance(result, dict):
+                raise RuntimeError("Invalid printer upload response")
+            return result
         finally:
-            # Without this, a sendall()/recv() failure other than
-            # socket.timeout (e.g. ConnectionResetError/BrokenPipeError if
-            # the printer drops the connection mid-upload) skipped
-            # sock.close() entirely, leaking the fd on every failed attempt.
-            sock.close()
-
-        # parse HTTP response body
-        if b"\r\n\r\n" in response:
-            body_start = response.index(b"\r\n\r\n") + 4
-            resp_body = response[body_start:]
-        else:
-            resp_body = response
-        try:
-            return json.loads(resp_body)
-        except Exception:
-            raise RuntimeError(f"Upload: unerwartete Antwort: {resp_body[:200]}")
+            conn.close()
 
     def move_axis(self, axis: int, move_type: int = 2, distance: int = 0) -> dict | None:
         return self.publish("axis", "move",
