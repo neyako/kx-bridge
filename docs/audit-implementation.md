@@ -61,7 +61,7 @@ not require Basic/Digest authentication.
 
 Verified for this branch:
 
-- Full Python suite: **221 passed**.
+- Full Python suite: **223 passed**.
 - Python syntax, JavaScript syntax, workflow YAML and `git diff --check` passed.
 - Chromium: dashboard key entry, hostile filenames, inline print handler
   round-trip, and active SVG removal passed; no JavaScript errors on login.
@@ -86,8 +86,12 @@ python3 -m pytest -q
 node --check web/themes/default/app.js
 ```
 
-A real OrcaSlicer upload/print and camera session against a Kobra X still need
-hardware validation. TLS verification needs an independently verified CA or
+A read-only MQTT session was validated against the idle Kobra X at
+`10.60.2.20`: TCP ports 9883/18910, TLS/credentials, info/status/
+multiColorBox reports, firmware `2.0.1.9`, and 25 C bed / 27 C nozzle with
+zero targets. Query calls now wait past the empty generic ACK for the useful
+report. Upload/print and camera sessions still need explicit hardware
+authorization. TLS verification needs an independently verified CA or
 fingerprint. Self-update rollback covers caught install failures, not a power
 loss halfway through replacement; Docker/binary updates remain preferable
 for full releases (including UI assets). Multi-architecture release jobs need

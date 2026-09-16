@@ -568,7 +568,10 @@ class KobraXClient:
         # to the wrong caller.
         if report_entry is not None:
             entry_msgid = report_entry.get("msgid")
-            if not entry_msgid or not msgid or entry_msgid == msgid:
+            # Read reports use a server-generated msgid on current firmware,
+            # so correlation is by report topic. Action reports retain the
+            # stricter msgid check to avoid delivering stale replies.
+            if report_entry.get("wait_report") or not entry_msgid or not msgid or entry_msgid == msgid:
                 report_entry["result"] = payload
                 report_entry["event"].set()
             else:
@@ -576,7 +579,14 @@ class KobraXClient:
                            suffix, entry_msgid, msgid)
 
         # Resolve by msgid (for generic response ACK)
-        if msgid_entry is not None:
+        # Query waiters must ignore the immediate generic ACK; their report
+        # waiter above resolves the request with the useful payload.
+        is_report = (msgid_entry is not None
+                     and suffix == f"{msgid_entry.get('msg_type', '')}/report"
+                     and (payload.get("data") is not None
+                          or payload.get("state") not in (None, "")
+                          or payload.get("code") not in (None, 0)))
+        if msgid_entry is not None and (not msgid_entry.get("wait_report") or is_report):
             msgid_entry["result"] = payload
             msgid_entry["event"].set()
 
@@ -618,7 +628,11 @@ class KobraXClient:
         # confirm a reply actually belongs to THIS request before delivering
         # it - without that, a late reply for an already-timed-out request A
         # could be handed to a newer request B waiting on the same report_key.
-        entry  = {"event": event, "result": None, "msgid": msgid}
+        # Query commands acknowledge immediately; useful data follows on the
+        # matching ``*/report`` topic.
+        wait_report = action in ("query", "getInfo", "query_obj")
+        entry  = {"event": event, "result": None, "msgid": msgid,
+                  "msg_type": msg_type, "wait_report": wait_report}
         report_registered = False
         with self._pending_lock:
             self._pending_msgid[msgid] = entry

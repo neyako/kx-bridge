@@ -163,6 +163,31 @@ def test_dispatch_delivers_reply_without_msgid_as_before():
     assert event.is_set()
 
 
+def test_query_waits_for_report_after_empty_ack():
+    c = _client()
+    c._running = True
+    c._sock = MagicMock()
+    c._ensure_reader = lambda: None
+    result = {}
+
+    def call():
+        result["value"] = c.query_info()
+
+    t = threading.Thread(target=call)
+    t.start()
+    time.sleep(0.03)
+    with c._pending_lock:
+        msgid = next(iter(c._pending_msgid))
+    topic = "anycubic/anycubicCloud/v1/printer/public/20030/abc123/info/report"
+    c._dispatch("anycubic/anycubicCloud/v1/printer/response", {"msgid": msgid, "code": 0, "data": None})
+    time.sleep(0.03)
+    assert t.is_alive()  # generic response ACK is not useful status
+    c._dispatch(topic, {"msgid": "server-report-id", "code": 200,
+                        "state": "done", "data": {"state": "free"}})
+    t.join(timeout=1)
+    assert result["value"]["data"]["state"] == "free"
+
+
 # --- Fix 3: upload_gcode() URL validation + socket cleanup ---
 
 def test_upload_gcode_raises_clear_error_on_missing_session_token(tmp_path):
