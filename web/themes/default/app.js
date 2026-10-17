@@ -270,7 +270,7 @@
     if (p === 'printing') return {t: 'Printing', c: 'ok', active: true};
     if (p === 'complete') return {t: 'Finished', c: 'ok'};
     if (p === 'error') return {t: 'Failed', c: 'err'};
-    return {t: 'Idle', c: 'tx3'};
+    return {t: 'Idle', c: 'ok'};  // online: the dot is green, gray only while nothing is known yet
   }
   function isActive() { return !!stateInfo(S).active; }
   // mirrors AmsFilamentMixin._slot_usable_for_print
