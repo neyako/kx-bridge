@@ -119,7 +119,7 @@ where noted.
 | POST | `/api/speed` | Set print speed mode | `{mode}` (int) |
 | POST | `/api/axis` | Jog an axis, or `{"action":"turnoff"}` to disable steppers | `{axis, move_type, distance}` |
 | POST | `/api/temperature` | Set nozzle/bed target temps | `{nozzle?, bed?}`; uses a different MQTT path mid-print vs. idle |
-| GET | `/api/state` | Full dashboard status snapshot | Primary polling endpoint used by the Web UI |
+| GET | `/api/state` | Full dashboard status snapshot | Primary polling endpoint used by the Web UI. Includes `job_filaments` (the running file's per-filament `is_used` list) and `orca_sync_at` (epoch seconds of OrcaSlicer's last filament sync, 0 if never) |
 | GET | `/api/camera` | Current camera stream URL | |
 | GET | `/api/camera/stream` | MJPEG live view | `multipart/x-mixed-replace`, fed from a shared ffmpeg fanout |
 | GET | `/api/camera/h264` | Raw H.264 stream (for Obico) | |
@@ -182,7 +182,8 @@ Slicer Next, bypassing the bridge).
 | POST | `/kx/print` | Start a print from a stored GCode-store file | `{file_id, filament_assignments?, excluded_objects?, auto_leveling?}` |
 
 `filament_assignments` is `[{slot_index, material, color_hex}, ...]`; if
-omitted, all currently-occupied AMS slots are auto-mapped.
+omitted, the file's filaments are auto-mapped like an OrcaSlicer upload print:
+only paints the GCode actually uses, paint N to slot N.
 
 ### Pre-print / mid-print object skip (`/kx/skip...`)
 
@@ -256,8 +257,10 @@ set in config; `/kx/printers` exposes this as `has_power_control`.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/kx/ui/{name}` | Serves theme assets (JS/CSS/vendored libs) and translation JSON files under the active UI theme |
+| GET | `/kx/events` | Recent print lifecycle events, newest first: `{result: [{id, ts, kind, title, text, file?, code?}], printer}`. `kind` is `start`, `pause`, `finish`, `fail`, `cancel` or `upload`. In memory, last 100, cleared on restart |
+| GET | `/kx/ui/{name}` | Serves theme assets (JS/CSS/vendored libs) and translation JSON files under the active UI theme; vendored libs fall back to the `default` theme |
 | GET | `/` , `/printer{N}` | Serves the Web UI (index.html with CSS/JS inlined for embedded-webview compatibility, e.g. OrcaSlicer's device tab) |
+| GET | `/classic` | Serves the stock `default` theme regardless of the active theme (used by themes for screens they have not rebuilt) |
 | GET | `/favicon.ico` | Favicon |
 
 ---

@@ -31,6 +31,7 @@ try:
 except ImportError:
     import env_loader
 import asyncio
+import collections
 import copy
 import json
 import logging
@@ -229,6 +230,13 @@ class KobraXBridge(MqttCallbacksMixin, AmsFilamentMixin,
         # storage (Issue: delete-after-print) after self._state["filename"]
         # has already been cleared as part of the terminal-state reset below.
         self._current_job_filename: str = ""
+        # Recent print lifecycle events for the UI bell (/kx/events), newest last.
+        # ponytail: in-memory only, lost on restart; persist when history of
+        # notifications matters across restarts.
+        self._events: collections.deque = collections.deque(maxlen=100)
+        self._event_seq: int = 0
+        self._event_state: str = ""     # last kobra_state seen by _note_print_state
+        self._orca_sync_at: float = 0.0  # last OrcaSlicer lane_data fetch (epoch s)
         self._camera_autostarted: bool = False
         self._camera_user_stopped: bool = False  # user manually stopped the camera during a print
         self.camera_cache: CameraCache = CameraCache()
@@ -1122,6 +1130,7 @@ def build_app(bridge: KobraXBridge) -> web.Application:
     r.add_post("/kx/filament/profiles/user",   bridge.handle_kx_filament_profiles_import)
     r.add_delete("/kx/filament/profiles/user", bridge.handle_kx_filament_profiles_user_delete)
     r.add_get("/kx/history",               bridge.handle_kx_history)
+    r.add_get("/kx/events",                bridge.handle_kx_events)
     r.add_get("/kx/ui/{name:.*}",          bridge.handle_kx_ui_asset)
     r.add_get("/kx/files/{id}/objects",    bridge.handle_kx_file_objects)
     r.add_post("/kx/skip",                 bridge.handle_kx_skip)
@@ -1145,6 +1154,7 @@ def build_app(bridge: KobraXBridge) -> web.Application:
 
     # Root + Printer-Routen (Single-Page, JS liest Pathname)
     r.add_get("/",                           bridge.handle_index)
+    r.add_get("/classic",                    bridge.handle_index_classic)
     r.add_get(r"/printer{num:\d+}",          bridge.handle_index)
     r.add_get("/favicon.ico",               bridge.handle_favicon)
 

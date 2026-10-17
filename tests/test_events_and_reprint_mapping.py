@@ -1,0 +1,56 @@
+"""Print lifecycle events for the UI bell (/kx/events) and the used-paint
+filter on reprints from the file store (/kx/print without assignments)."""
+import json
+
+import pytest
+
+SLOTS = [{"global_index": i, "box_id": -1, "status": 5, "type": "PLA", "color": [i * 40, 0, 0]}
+         for i in range(4)]
+
+
+def _report(bridge, state, **extra):
+    bridge._on_print({"state": state, "data": {"filename": "dragon.gcode"}, **extra})
+
+
+@pytest.mark.asyncio
+async def test_lifecycle_events_newest_first(client):
+    c, bridge = client
+    _report(bridge, "printing")            # first state after connect: recorded, not announced
+    _report(bridge, "finished")
+    _report(bridge, "preheating")          # new print
+    _report(bridge, "printing")            # same lifecycle group, no second start
+    _report(bridge, "paused", msg="Filament runout", code=10203)
+    _report(bridge, "printing")            # resume is not an event
+    _report(bridge, "failed", msg="Nozzle temperature abnormal", code=10501)
+
+    events = (await (await c.get("/kx/events")).json())["result"]
+    assert [(e["kind"], e["title"]) for e in events] == [
+        ("fail", "Nozzle temperature abnormal"),
+        ("pause", "Filament runout"),
+        ("start", "Print started"),
+        ("finish", "Print finished"),
+    ]
+    assert events[0]["code"] == 10501
+    # the failure reason stays visible in state instead of being dropped
+    assert bridge._state["error_code"] == 10501
+    assert bridge._state["pause_msg"] == "Nozzle temperature abnormal"
+
+
+@pytest.mark.asyncio
+async def test_reprint_maps_only_used_paints(client):
+    c, bridge = client
+    bridge._filament_mode = "toolhead"
+    bridge._ams_slots = [dict(s) for s in SLOTS]
+    used = [{"slot_index": i, "color_hex": "#FFFFFF", "material": "PLA", "is_used": i in (0, 2)}
+            for i in range(4)]
+    bridge._store.save_file(file_id="f1", filename="dragon.gcode", data=b"G28\n",
+                            gcode_filaments=used)
+
+    resp = await c.post("/kx/print", data=json.dumps({"file_id": "f1"}))
+    assert resp.status == 200
+
+    payload = bridge.client.publish.call_args_list[-1].args[2]
+    mapping = payload["ams_settings"]["ams_box_mapping"]
+    # unused slots 1 and 3 are never referenced; slot 1's position is a placeholder
+    assert {e["ams_index"] for e in mapping} == {0, 2}
+    assert len(mapping) == 3

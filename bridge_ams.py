@@ -250,6 +250,20 @@ class AmsFilamentMixin:
             log.warning(f"Default slot {slot_idx} is empty - falling back to auto")
         return all_loaded
 
+    def _used_loaded_slots(self, gcode_filaments: list | None,
+                           warn_on_empty_default: bool = False) -> list[tuple[int, dict]]:
+        """Loaded slots for an auto-mapped print, limited to the paints the
+        G-code actually uses. OrcaSlicer writes every configured filament into
+        the header but often prints with fewer; mapping the unused ones makes
+        the printer wait for colors it never needs. Paint index N maps to slot
+        N (global_index). Without usage info, all loaded slots are kept."""
+        loaded = self._select_loaded_slots_for_print(warn_on_empty_default=warn_on_empty_default)
+        used = {int(f["slot_index"]) for f in (gcode_filaments or [])
+                if f.get("is_used") and "slot_index" in f}
+        if used:
+            loaded = [(gidx, s) for (gidx, s) in loaded if gidx in used]
+        return loaded
+
     @staticmethod
     def _slot_color_rgba(slot: dict) -> list[int]:
         color = slot.get("color", [255, 255, 255])

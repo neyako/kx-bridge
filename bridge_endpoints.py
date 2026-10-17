@@ -543,6 +543,11 @@ class EndpointsMixin:
         jobs   = self._store.list_jobs(limit=limit, offset=offset)
         return self._json_cors({"result": jobs})
 
+    async def handle_kx_events(self, request):
+        """GET /kx/events - recent print lifecycle events, newest first."""
+        return self._json_cors({"result": list(reversed(self._events)),
+                                "printer": self._state.get("printer_name", "")})
+
     async def handle_kx_file_objects(self, request):
         """Returns the object list + optional SVG for a file.
 
@@ -778,8 +783,13 @@ class EndpointsMixin:
             if not ams_box_mapping:
                 return self._json_cors({"error": "no usable filament assignments for current filament mode"}, status=400)
         else:
-            # No dialog -> all occupied slots as with a normal upload print
-            ams_box_mapping = self._build_auto_ams_box_mapping()
+            # No dialog -> same used-paint filter as an OrcaSlicer upload print
+            try:
+                gcode_filaments = json.loads(gcode_file.get("gcode_filaments") or "null")
+            except (TypeError, ValueError):
+                gcode_filaments = None
+            ams_box_mapping = self._build_auto_ams_box_mapping(
+                loaded_slots=self._used_loaded_slots(gcode_filaments))
 
         auto_leveling = int(body.get("auto_leveling", getattr(self._args, "auto_leveling", 1)))
         filename = gcode_file["filename"]
@@ -895,6 +905,10 @@ class EndpointsMixin:
 
         self._last_uploaded_file = remote_filename
         log.info(f"Upload: {remote_filename} ({file_size} bytes) md5={file_md5} -> store + printer")
+        used = sum(1 for f in (gcode_filaments or []) if f.get("is_used"))
+        self._emit_event("upload", f"Uploaded {file_size / 1048576:.1f} MB", remote_filename,
+                         file=remote_filename, colors_used=used,
+                         colors_total=len(gcode_filaments or []))
 
         # Upload the file to the printer via HTTP (serve_path is already on disk)
         upload_url = self._state.get("upload_url") or None
@@ -1054,28 +1068,9 @@ class EndpointsMixin:
     def _start_print(self, filename: str, url: str = "", md5: str = "", filesize: int = 0,
                      gcode_filaments: list | None = None):
         self._state["file_ready"] = ""
-        loaded = self._select_loaded_slots_for_print(warn_on_empty_default=True)
-
-        # Only map the paints ACTUALLY used in the GCode to slots. OrcaSlicer
-        # writes all configured filaments into the header (filament_colour=...;...;...),
-        # but often uses only one (e.g. single color -> only T3). If we mapped all
-        # occupied slots, the printer would expect all colors and block
-        # when another (unused) slot is empty. The used paint indices
-        # liefert _extract_filament_info via is_used (echte T<n>-Tool-Changes).
-        used_paint_indices = None
-        if gcode_filaments:
-            used = [int(f["slot_index"]) for f in gcode_filaments
-                    if f.get("is_used") and "slot_index" in f]
-            if used:
-                used_paint_indices = set(used)
-
-        if used_paint_indices is not None:
-            # GCode-Paint-Index N entspricht AMS-Slot N (global_index). Nur belegte
-            # used slots; used-but-unloaded -> a warning may follow later.
-            loaded = [(gidx, s) for (gidx, s) in loaded if gidx in used_paint_indices]
-
+        loaded = self._used_loaded_slots(gcode_filaments, warn_on_empty_default=True)
         ams_box_mapping = self._build_auto_ams_box_mapping(loaded_slots=loaded)
-        log.debug(f"AMS slots: {len(loaded)} mapped (used paints: {used_paint_indices}) -> {[i for i, _ in loaded]}")
+        log.debug(f"AMS slots: {len(loaded)} mapped -> {[i for i, _ in loaded]}")
         payload = self._build_print_payload(
             filename, url, md5, filesize,
             ams_box_mapping=ams_box_mapping,
@@ -1088,11 +1083,11 @@ class EndpointsMixin:
         else:
             log.warning("Print start: no response from printer")
 
-    def _theme_index_path(self) -> str:
-        return os.path.join(_WEB_BASE, "web", "themes", self._ui_theme, "index.html")
+    def _theme_index_path(self, theme: str | None = None) -> str:
+        return os.path.join(_WEB_BASE, "web", "themes", theme or self._ui_theme, "index.html")
 
-    def _load_index_template_cached(self) -> str:
-        path = self._theme_index_path()
+    def _load_index_template_cached(self, theme: str | None = None) -> str:
+        path = self._theme_index_path(theme)
         mtime = os.path.getmtime(path)
         key = (path, mtime)
         if self._index_tpl_cache is not None and self._index_tpl_cache_key == key:
@@ -1102,8 +1097,8 @@ class EndpointsMixin:
         self._index_tpl_cache_key = key
         return self._index_tpl_cache
 
-    def _ui_asset_cache_buster(self) -> str:
-        base = os.path.join(_WEB_BASE, "web", "themes", self._ui_theme)
+    def _ui_asset_cache_buster(self, theme: str | None = None) -> str:
+        base = os.path.join(_WEB_BASE, "web", "themes", theme or self._ui_theme)
         mt = 0.0
         for fn in ("index.html", "style.css", "app.js"):
             try:
@@ -1240,6 +1235,9 @@ class EndpointsMixin:
             if not ctype:
                 raise web.HTTPNotFound()
             path = os.path.join(_WEB_BASE, "web", "themes", self._ui_theme, name)
+            if not os.path.isfile(path):
+                # vendored libs of the stock theme, needed by /classic
+                path = os.path.join(_WEB_BASE, "web", "themes", "default", name)
         else:
             m = _KX_UI_TRANSLATION_RE.match(name)
             if not m:
@@ -1261,12 +1259,18 @@ class EndpointsMixin:
             headers={"Cache-Control": cache_control},
         )
 
-    async def handle_index(self, request):
+    async def handle_index_classic(self, request):
+        """The stock UI, kept reachable at /classic while another theme is
+        active, for screens that theme has not rebuilt yet."""
+        return await self.handle_index(request, theme="default")
+
+    async def handle_index(self, request, theme: str | None = None):
+        theme = theme or self._ui_theme
         try:
-            tpl = self._load_index_template_cached()
+            tpl = self._load_index_template_cached(theme)
         except OSError:
-            p = self._theme_index_path()
-            log.error("Web UI theme file missing or unreadable: %s (theme: %s)", p, self._ui_theme)
+            p = self._theme_index_path(theme)
+            log.error("Web UI theme file missing or unreadable: %s (theme: %s)", p, theme)
             return web.Response(
                 text="<pre>KX-Bridge: index.html not found.\nExpected:\n"
                 + html.escape(p, quote=True)
@@ -1274,13 +1278,13 @@ class EndpointsMixin:
                 status=500,
                 content_type="text/html; charset=utf-8",
             )
-        page = tpl.replace("__UI_ASSETS_VER__", self._ui_asset_cache_buster())
+        page = tpl.replace("__UI_ASSETS_VER__", self._ui_asset_cache_buster(theme))
 
         # Embed CSS + JS INLINE instead of just linking. OrcaSlicer's
         # embedded device tab webview does NOT load external <link>/<script src>
         # (only the bare HTML) -> without inlining neither
         # a single button works there (Issue #29). It is equally correct in a normal browser.
-        base = os.path.join(_WEB_BASE, "web", "themes", self._ui_theme)
+        base = os.path.join(_WEB_BASE, "web", "themes", theme)
 
         # Inline vendored lib CSS/JS too — the OrcaSlicer webview loads no
         # external <link>/<script src>, so GridStack (and its stylesheet) must
@@ -1808,7 +1812,8 @@ class EndpointsMixin:
         slicer_time = s["slicer_time"]
         thumbnail = self._thumbnail_b64
         fname = s.get("filename", "")
-        if fname and (not slicer_time or not thumbnail):
+        job_filaments = None
+        if fname:
             try:
                 gf = self._store.get_file_by_name(fname)
                 if gf:
@@ -1816,6 +1821,8 @@ class EndpointsMixin:
                         slicer_time = int(gf["est_print_time_sec"])
                     if not thumbnail and gf.get("thumbnail_b64"):
                         thumbnail = gf["thumbnail_b64"]
+                    if gf.get("gcode_filaments"):
+                        job_filaments = json.loads(gf["gcode_filaments"])
             except Exception:
                 pass
         return web.json_response({
@@ -1860,6 +1867,8 @@ class EndpointsMixin:
             "error_code":       s.get("error_code", 0),
             "storage_total_mb": s.get("storage_total_mb", 0),
             "storage_used_mb":  s.get("storage_used_mb", 0),
+            "orca_sync_at":     self._orca_sync_at,
+            "job_filaments":    job_filaments,
         })
 
     async def handle_moonraker_database(self, request):
@@ -1871,6 +1880,7 @@ class EndpointsMixin:
             await asyncio.get_event_loop().run_in_executor(None, self._get_ams_slots_fresh)
             lanes = self._build_lane_data()
             log.info(f"AMS-Sync: {len(lanes)} Lanes an OrcaSlicer")
+            self._orca_sync_at = time.time()
             return web.json_response({
                 "result": {
                     "namespace": "lane_data",

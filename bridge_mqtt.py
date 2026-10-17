@@ -68,7 +68,9 @@ class MqttCallbacksMixin:
             self._camera_autostarted = False
             self._camera_user_stopped = False  # release for the next print
         
-        if kobra_state in ("pause", "paused"):
+        self._note_print_state(kobra_state, d, payload.get("code", 0), payload.get("msg", ""))
+
+        if kobra_state in ("pause", "paused", "failed"):
             pause_msg = payload.get("msg", "")
             if pause_msg:
                 error_code = payload.get("code", 0)
@@ -171,6 +173,7 @@ class MqttCallbacksMixin:
         project = d.get("project") or {}
         proj_state = project.get("state", "")
         kobra_state = proj_state or d.get("state", "")
+        self._note_print_state(proj_state, project, 0, "")
         if kobra_state:
             self._state["print_state"] = KOBRA_TO_KLIPPER_STATE.get(kobra_state, "standby")
             self._state["kobra_state"] = kobra_state
@@ -231,6 +234,51 @@ class MqttCallbacksMixin:
         if speed_mode is not None:
             self._state["print_speed_mode"] = int(speed_mode)
         self._push_status_update()
+
+    def _emit_event(self, kind: str, title: str, text: str = "", **extra):
+        """Append one entry to the UI event feed (/kx/events). Thread-safe:
+        deque.append is atomic and the counter only ever moves forward."""
+        self._event_seq += 1
+        self._events.append({"id": self._event_seq, "ts": time.time(),
+                             "kind": kind, "title": title, "text": text, **extra})
+
+    @staticmethod
+    def _lifecycle_group(kobra_state: str) -> str:
+        if kobra_state in ("pausing", "pause", "paused"):
+            return "paused"
+        if KOBRA_TO_KLIPPER_STATE.get(kobra_state) == "printing":
+            return "printing"
+        return kobra_state
+
+    def _note_print_state(self, kobra_state: str, data: dict, code=0, msg: str = ""):
+        """Turn print-state transitions from print/report or info/report into
+        one event each. The first state seen after a (re)connect is only
+        recorded: the printer keeps reporting "finished" long after a print,
+        and a bridge restart mid-print must not announce a new start."""
+        # "busy"/"free" are device states, not print lifecycle states
+        if not kobra_state or kobra_state in ("busy", "free"):
+            return
+        prev = self._event_state
+        new_g, prev_g = self._lifecycle_group(kobra_state), self._lifecycle_group(prev)
+        self._event_state = kobra_state
+        if prev and new_g == prev_g == "paused" and msg and self._events:
+            last = self._events[-1]
+            if last["kind"] == "pause" and last["title"] == "Paused":
+                last.update(title=msg, code=code or 0)  # reason came after "pausing"
+        if not prev or new_g == prev_g:
+            return
+        fname = (data or {}).get("filename") or self._state.get("filename", "")
+        was_active = prev_g in ("printing", "paused")
+        if new_g == "printing" and prev_g != "paused":
+            self._emit_event("start", "Print started", fname, file=fname)
+        elif new_g == "paused":
+            self._emit_event("pause", msg or "Paused", fname, file=fname, code=code or 0)
+        elif kobra_state == "finished" and was_active:
+            self._emit_event("finish", "Print finished", fname, file=fname)
+        elif kobra_state == "failed":
+            self._emit_event("fail", msg or "Print failed", fname, file=fname, code=code or 0)
+        elif kobra_state in ("stoped", "canceled") and was_active:
+            self._emit_event("cancel", "Print cancelled", fname, file=fname)
 
     def _on_skip(self, payload: dict):
         """skip/report-Callback (Part-Skip-Feature, v0.9.10).

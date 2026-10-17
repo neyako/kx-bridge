@@ -79,6 +79,17 @@ GCode file finishes uploading (with Print / Assign Slots / Cancel actions),
 and a pause-reason banner when the printer pauses itself (e.g. filament
 runout).
 
+### Cockpit UI (alternative theme)
+
+Start the bridge with `--ui-theme cockpit` (or `KX_UI_THEME=cockpit`) for a
+single-screen, phone-friendly layout: camera and progress first, the filament
+slots with the tool each one prints in the current job (unused slots are
+marked "Not used"), Control / Move / History on the right, and a bell in the
+top bar listing print starts, pauses (with the printer's reason and error
+code), finishes, failures and uploads. File browser, settings and console
+are not rebuilt yet; the folder and settings icons open the stock UI, which
+stays available at `/classic`.
+
 ---
 
 ## Printing
