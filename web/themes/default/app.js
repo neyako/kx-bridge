@@ -220,7 +220,7 @@
       pluginList = d.plugins || [];
       var seen = {}, langs = [];
       pluginList.forEach(function (p) {
-        if (p.state !== 'ok') return;
+        if (p.state !== 'ok' || p.id.charAt(0) === '_') return;  // _example plugins: hidden in the list, so no widgets either
         seen[p.id] = true;
         var h = KX.plugin(p.id);
         h.values = p.values || {};
@@ -233,7 +233,7 @@
       for (var pid in kxHandles) if (kxHandles.hasOwnProperty(pid) && !seen[pid]) KX._unloadPlugin(pid);
       return Promise.all(langs).then(function () {
         pluginList.forEach(function (p) {
-          if (p.state !== 'ok') return;
+          if (!seen[p.id]) return;
           (p.widgets || []).forEach(function (w) {
             if (w.type === 'custom' && !w.error && w.js && w.slot) kxRunScript(p.id, w.id, w.js, w.html);
           });
@@ -943,29 +943,45 @@
     return f[0] || null;
   }
   function profKey(p) { return p.vendor + '\u0001' + p.name; }
+  // words that name a different product line: a profile with one the filament
+  // doesn't have (PLA Marble for plain PLA) is a worse match than a plain one
+  var LINE_WORDS = /^(matte|silk|marble|glow|translucent|sparkle|wood|metal|metallic|galaxy|tough|aero|cf|gf|lw|rcf|esd|dual|satin|neon|luminous|celestial|starlight|temp|shift|uv|glitter|rainbow|gradient|hf|hs|high|speed|rapid|lite|impact|dynamic|pure)$/;
+  function words(s) { return s.toLowerCase().replace(/[-_]/g, ' ').split(/\s+/).filter(function (w) { return w; }); }
   function profFor(brand, f) {
-    // Bambu: the Orca profile id is the filament id with an O in front.
-    // Others: the brand's profile with the filament's name, else its material.
-    if (!PROFS || !f) return '';
-    var i, p, best = null, score = 0, b = brand.toLowerCase(), name = f[0].toLowerCase();
-    for (i = 0; i < PROFS.length; i++) if (f[3] && PROFS[i].id === 'O' + f[3]) return profKey(PROFS[i]);
+    // -> {key, exact}. Bambu: the Orca profile id is the filament id with an O
+    // in front. Others: the brand's profile with all of the filament's words
+    // and no other line words; else the brand's closest profile of the same
+    // material (Bambu PLA Basic for PLA Lite); else Generic.
+    if (!PROFS || !f) return {key: '', exact: false};
+    var i, p, best = null, bestExact = false, score = 0, b = brand.toLowerCase(), type = String(f[1]).toUpperCase(), fw = words(f[0]);
+    for (i = 0; i < PROFS.length; i++) if (f[3] && PROFS[i].id === 'O' + f[3]) return {key: profKey(PROFS[i]), exact: true};
     for (i = 0; i < PROFS.length; i++) {
       p = PROFS[i];
-      var n = p.name.toLowerCase(), sc = 0;
+      var n = p.name.toLowerCase(), same = String(p.type).toUpperCase() === type, sc = 0, exact = false;
       if (p.vendor.toLowerCase() === b || n.indexOf(b) === 0) {
-        n = n.indexOf(b) === 0 ? n.slice(b.length).replace(/^\s+/, '') : n.replace(/^\S+\s+/, '');
-        sc = n === name ? 4 : n.indexOf(name) >= 0 ? 3 : fam(p.type) === fam(f[1]) ? 2 : 0;
-      } else if (p.vendor === 'Generic' && fam(p.type) === fam(f[1])) sc = String(p.type).toUpperCase() === String(f[1]).toUpperCase() ? 1.5 : 1;
-      if (sc > score) { best = p; score = sc; }
+        var pw = words(n.indexOf(b) === 0 ? n.slice(b.length) : n.replace(/^\S+/, ''));
+        var missing = fw.filter(function (w) { return pw.indexOf(w) < 0; }).length;
+        var extra = pw.filter(function (w) { return fw.indexOf(w) < 0; });
+        var otherLine = extra.filter(function (w) { return LINE_WORDS.test(w); }).length;
+        var sameLine = fw.filter(function (w) { return LINE_WORDS.test(w) && pw.indexOf(w) >= 0; }).length;
+        // shared line words (Silk) count a lot, other shared words (PLA) barely: the type already matches
+        var near = .3 * sameLine + .05 * (fw.length - missing - sameLine) - .4 * otherLine - .01 * pw.length;
+        if (!missing) { sc = 4 - .1 * extra.length - 1.5 * otherLine; exact = !otherLine; }
+        else if (same) sc = 2.5 + near + (pw.indexOf('basic') >= 0 ? .1 : 0);
+        else if (fam(p.type) === fam(f[1])) sc = 2 + near;
+      } else if (p.vendor === 'Generic' && fam(p.type) === fam(f[1])) sc = same ? 1.5 : 1;
+      if (sc > score) { best = p; score = sc; bestExact = exact; }
     }
-    return best ? profKey(best) : '';
+    return {key: best ? profKey(best) : '', exact: bestExact};
   }
+
   function pickFil(name) {  // select a filament; keep the color if the filament has it
     E.fil = name;
     var f = filNow();
     if (!f) return;
     E.type = f[1];
-    E.prof = profFor(E.brand, f); E.profAuto = true; E.profOpen = false;
+    var m = profFor(E.brand, f);
+    E.prof = m.key; E.profExact = m.exact; E.profAuto = true; E.profOpen = false;
     E.cname = '';
     for (var i = 0; i < f[2].length; i++) if ('#' + f[2][i][1].split(',')[0] === E.hex.toUpperCase()) E.cname = f[2][i][0];
     E.custom = !f[2].length;
@@ -1031,7 +1047,7 @@
         }).join('') + '</select>';
     } else {
       prof = '<div class="prof"><span class="tx3">OrcaSlicer profile</span><b>' + esc(profName) + '</b>' +
-        (E.profAuto && E.prof ? '<span class="tx3">matches the filament</span>' : '') + '<button data-sprof>Change</button></div>';
+        (E.profAuto && E.prof ? '<span class="tx3">' + (E.profExact ? 'matches the filament' : 'closest profile') + '</span>' : '') + '<button data-sprof>Change</button></div>';
     }
     var frag = KX._renderFragmentSlot('ams-slot', {globalIndex: gi, arrayIndex: gi, boxId: s.box_id, empty: s.status !== 5,
       material: s.type || '', materialLabel: s.type || '', colorHex: hex(s.color), active: S.ams_loaded_slot === gi,
