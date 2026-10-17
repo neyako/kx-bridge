@@ -1889,6 +1889,39 @@ class EndpointsMixin:
         })
 
     async def handle_api_state(self, request):
+        return web.json_response(self._api_state())
+
+    async def handle_api_state_stream(self, request):
+        """GET /api/state/stream - Server-Sent Events for the dashboard: the
+        /api/state object right away, then on every printer update (a burst
+        of MQTT reports is coalesced into one message) and at least every 5 s,
+        which also covers state that changes without an MQTT report."""
+        resp = web.StreamResponse(headers={
+            "Content-Type": "text/event-stream",
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        })
+        await resp.prepare(request)
+        changed = asyncio.Event()
+        sub = (asyncio.get_running_loop(), changed)
+        self._state_streams.add(sub)
+        try:
+            await resp.write(b"retry: 2000\n\n")
+            while not self._closing:
+                changed.clear()
+                await resp.write(b"data: " + json.dumps(self._api_state()).encode() + b"\n\n")
+                try:
+                    await asyncio.wait_for(changed.wait(), timeout=5)
+                    await asyncio.sleep(0.15)
+                except asyncio.TimeoutError:
+                    pass
+        except ConnectionResetError:
+            pass
+        finally:
+            self._state_streams.discard(sub)
+        return resp
+
+    def _api_state(self) -> dict:
         s = self._state
         # Slicer time + thumbnail are only transient in state (set during upload).
         # After a browser reload or an OrcaSlicer direct print (file did not come
@@ -1910,7 +1943,7 @@ class EndpointsMixin:
                         job_filaments = json.loads(gf["gcode_filaments"])
             except Exception:
                 pass
-        return web.json_response({
+        return {
             "printer_name":     s["printer_name"],
             "firmware_version": s["firmware_version"],
             "print_state":      s["print_state"],
@@ -1954,7 +1987,8 @@ class EndpointsMixin:
             "storage_used_mb":  s.get("storage_used_mb", 0),
             "orca_sync_at":     self._orca_sync_at,
             "job_filaments":    job_filaments,
-        })
+            "event_seq":        self._event_seq,
+        }
 
     async def handle_moonraker_database(self, request):
         """OrcaSlicer Filament-Sync: /server/database/item?namespace=lane_data&key=lanes (AFC-Format)"""

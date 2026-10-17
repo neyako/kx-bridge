@@ -119,7 +119,8 @@ where noted.
 | POST | `/api/speed` | Set print speed mode | `{mode}` (int) |
 | POST | `/api/axis` | Jog an axis, or `{"action":"turnoff"}` to disable steppers | `{axis, move_type, distance}` |
 | POST | `/api/temperature` | Set nozzle/bed target temps | `{nozzle?, bed?}`; uses a different MQTT path mid-print vs. idle |
-| GET | `/api/state` | Full dashboard status snapshot | Primary polling endpoint used by the Web UI. Includes `job_filaments` (the running file's per-filament `is_used` list) and `orca_sync_at` (epoch seconds of OrcaSlicer's last filament sync, 0 if never) |
+| GET | `/api/state` | Full dashboard status snapshot | Includes `event_seq` (id of the newest `/kx/events` entry), `job_filaments` (the running file's per-filament `is_used` list) and `orca_sync_at` (epoch seconds of OrcaSlicer's last filament sync, 0 if never) |
+| GET | `/api/state/stream` | Server-Sent Events: the `/api/state` object on every printer update and at least every 5 s | What the Web UI uses, so the dashboard is live |
 | GET | `/api/camera` | Current camera stream URL | |
 | GET | `/api/camera/stream` | MJPEG live view | `multipart/x-mixed-replace`, fed from a shared ffmpeg fanout |
 | GET | `/api/camera/h264` | Raw H.264 stream (for Obico) | |

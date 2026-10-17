@@ -17,7 +17,6 @@
   var lastActive = null, filKey = '', histKey = '';
   var cam = {wanted: true, failed: false};
   var lastRead = +(localStorage.getItem('kxLastRead') || 0);
-  var pollMs = +(localStorage.getItem('kxPollMs') || 2000);
   var view = 'dash';
   var power = {};           // printer id -> "on" | "off" | "unknown" (smart plug)
   var watts = {};           // printer id -> live watts from the plug's power sensor, if configured
@@ -1052,8 +1051,6 @@
     setText('dry-sum', ['pla', 'petg', 'tpu', 'abs_asa', 'pa_pc'].filter(function (k) { return pr[k]; }).map(function (k) {
       return {pla: 'PLA', petg: 'PETG', tpu: 'TPU', abs_asa: 'ABS/ASA', pa_pc: 'PA/PC'}[k] + ' ' + pr[k].temp + ' °C ' + dur(pr[k].duration_sec);
     }).join(' · '));
-    var rb = $('refresh-seg').children;
-    for (var r = 0; r < rb.length; r++) rb[r].className = +rb[r].getAttribute('data-ms') === pollMs ? 'on' : '';
     renderPrinters(); renderNotify(); renderPluginList();
   }
   var editPrinter = false;
@@ -1485,7 +1482,6 @@
     }
     if (id === 'logs-btn') return openLogs();
     if ((a = t.getAttribute('data-lvl'))) return setLogLevel(a);
-    if ((a = t.getAttribute('data-ms'))) { pollMs = +a; localStorage.setItem('kxPollMs', a); return renderSettings(); }
     if (id === 'restart-btn') { if (confirm('Restart the bridge?')) reloadAfter(api('/api/restart', {})); return; }
     if (id === 'upd-btn') {
       if (t.getAttribute('data-upd') === 'apply') {
@@ -1544,28 +1540,134 @@
   window.addEventListener('hashchange', route);
   window.addEventListener('beforeunload', function (e) { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
 
-  // ── polling ──────────────────────────────────────────────────────────────
-  var pollTimer;
-  function poll() {
-    clearTimeout(pollTimer);
-    api('/api/state').then(function (s) {
-      S = s; render();
-      KX._emit('status:updated', {state: s});
-    }).catch(function () {
-      S.connection_error = 'bridge not reachable'; render();
-    }).then(function () {
-      tick++;
-      if (tick % 3 === 0) loadEvents();
-      if (tick % 5 === 0) { pollOthers(); loadPower(currentPrinter() || printers[0]); }
-      if (tick % 15 === 0) { loadProfiles(); loadHistory(); }
-      if (tick % 30 === 0) { loadSpoolman(); loadPrinters(); }
-      pollTimer = setTimeout(poll, document.hidden ? 10000 : pollMs);
-    });
+  // ── dropdowns ────────────────────────────────────────────────────────────
+  // Every <select>, ours and plugin widgets', stays in the page hidden and
+  // keeps its value and change events, so no handler has to know. A button
+  // shows the value and opens a menu in the app's style instead of the
+  // system list.
+  var dd = null;  // trigger button of the open dropdown
+  var ddm = document.createElement('div');
+  ddm.className = 'menu ddm'; ddm.id = 'ddm'; ddm.setAttribute('role', 'listbox'); ddm.hidden = true;
+  document.body.appendChild(ddm);
+  function ddScan() {
+    var sels = document.getElementsByTagName('select');
+    for (var i = 0; i < sels.length; i++) {
+      var sel = sels[i], b = sel._dd, o = sel.options[sel.selectedIndex], txt = o ? o.text : '';
+      if (!b) {
+        b = sel._dd = document.createElement('button');
+        b.type = 'button'; b.className = 'inp dd'; b._sel = sel;
+        b.setAttribute('aria-haspopup', 'listbox'); b.setAttribute('aria-expanded', 'false');
+        if (sel.getAttribute('aria-label')) b.setAttribute('aria-label', sel.getAttribute('aria-label'));
+        b.style.flex = sel.style.flex; b.style.width = sel.style.width; b.style.minWidth = sel.style.minWidth;
+        b.appendChild(document.createElement('span'));
+        sel.parentNode.insertBefore(b, sel);  // before: a wrapping <label> then opens it
+        sel.hidden = true;
+      }
+      if (b.firstChild.textContent !== txt) b.firstChild.textContent = txt;  // unchanged text must not mutate, or the observer loops
+      if (b.disabled !== sel.disabled) b.disabled = sel.disabled;
+    }
   }
+  function ddOpen(b) {
+    var sel = b._sel, h = '', grp = null;
+    for (var i = 0; i < sel.options.length; i++) {
+      var o = sel.options[i], g = o.parentNode.tagName === 'OPTGROUP' ? o.parentNode.label : null, on = i === sel.selectedIndex;
+      if (g && g !== grp) h += '<div class="ddg">' + esc(g) + '</div>';
+      grp = g;
+      h += '<button type="button" role="option" data-ddi="' + i + '" aria-selected="' + on + '"' + (on ? ' class="on"' : '') +
+        (o.disabled ? ' disabled' : '') + '><span>' + esc(o.text) + '</span>' + (on ? ic('check') : '') + '</button>';
+    }
+    ddm.innerHTML = h; ddm.hidden = false;
+    var r = b.getBoundingClientRect(), vh = window.innerHeight, below = vh - r.bottom - 14, up = below < 220 && r.top - 14 > below;
+    ddm.style.minWidth = r.width + 'px';
+    ddm.style.maxHeight = Math.min(360, up ? r.top - 14 : below) + 'px';
+    ddm.style.top = up ? 'auto' : r.bottom + 6 + 'px';
+    ddm.style.bottom = up ? vh - r.top + 6 + 'px' : 'auto';
+    ddm.style.left = Math.max(8, Math.min(r.left, window.innerWidth - ddm.offsetWidth - 8)) + 'px';
+    b.setAttribute('aria-expanded', 'true'); dd = b;
+    var cur = ddm.querySelector('.on') || ddm.querySelector('button:not([disabled])');
+    if (cur) { ddm.scrollTop = cur.offsetTop - ddm.clientHeight / 2; cur.focus(); }  // scroll first so focus can't scroll the page
+  }
+  function ddClose(refocus) {
+    if (!dd) return;
+    ddm.hidden = true; dd.setAttribute('aria-expanded', 'false');
+    if (refocus) dd.focus();
+    dd = null;
+  }
+  function ddPick(i) {
+    var sel = dd._sel;
+    ddClose(true);
+    if (sel.selectedIndex === i) return;
+    sel.selectedIndex = i;
+    var ev = document.createEvent('HTMLEvents'); ev.initEvent('change', true, false);
+    sel.dispatchEvent(ev);
+    ddScan();
+  }
+  // capture phase: before the app's click handler, and also inside plugin widgets
+  document.addEventListener('click', function (ev) {
+    var t = ev.target.closest ? ev.target.closest('.dd, #ddm button') : null;
+    if (!t) {
+      // like the system list, a click outside only closes it (so it can't also close a dialog)
+      if (dd && !ddm.contains(ev.target)) { ddClose(); ev.stopPropagation(); ev.preventDefault(); }
+      return;
+    }
+    ev.stopPropagation();
+    if (t.hasAttribute('data-ddi')) return ddPick(+t.getAttribute('data-ddi'));
+    var was = dd === t;
+    ddClose();
+    if (!was) ddOpen(t);
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    if (!dd) {
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target._sel) { e.preventDefault(); ddOpen(e.target); }
+      return;
+    }
+    if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); return ddClose(true); }
+    if (e.key === 'Tab') return ddClose();
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      var bs = [].slice.call(ddm.querySelectorAll('button:not([disabled])')), i = bs.indexOf(document.activeElement);
+      var n = bs[Math.max(0, Math.min(bs.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+      if (n) n.focus();
+    }
+  }, true);
+  window.addEventListener('resize', function () { ddClose(); });
+  document.addEventListener('scroll', function (e) { if (dd && e.target !== ddm) ddClose(); }, true);
+  new MutationObserver(ddScan).observe(document.body, {childList: true, subtree: true});
+  ddScan();
+
+  // ── live state ───────────────────────────────────────────────────────────
+  // The bridge pushes the state on every printer report (/api/state/stream).
+  // poll() is only a one-shot refresh right after an action.
+  function onState(s) {
+    var seq = S.event_seq;
+    S = s; render();
+    KX._emit('status:updated', {state: s});
+    if (seq != null && s.event_seq !== seq) { loadEvents(); loadHistory(); }
+  }
+  function poll() { api('/api/state').then(onState).catch(function () {}); }
+  function connect() {
+    var es = new EventSource('/api/state/stream');
+    es.onmessage = function (e) { onState(JSON.parse(e.data)); };
+    es.onerror = function () {
+      S.connection_error = 'bridge not reachable'; render();
+      // EventSource retries by itself unless the bridge answered with an error
+      if (es.readyState === 2) setTimeout(connect, 3000);
+    };
+  }
+  // what the stream doesn't carry: plug power, other printers, notification results
+  setInterval(function () {
+    if (document.hidden) return;
+    tick++;
+    loadPower(currentPrinter() || printers[0]);
+    if (tick % 2 === 0) pollOthers();
+    if (tick % 3 === 0) loadEvents();
+    if (tick % 6 === 0) loadProfiles();
+    if (tick % 12 === 0) { loadSpoolman(); loadPrinters(); }
+  }, 5000);
 
   loadPrinters(); loadProfiles(); loadHistory(); loadSpoolman(); loadEvents(); loadPlugins();
   route();
-  poll();
+  connect();
   // an MJPEG stream never finishes loading; starting it before the load event
   // would keep the page (and OrcaSlicer's device tab) in a loading state forever
   window.addEventListener('load', function () { if (view === 'dash') camStart(); });

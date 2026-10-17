@@ -40,7 +40,7 @@ port), and set **Printer Agent → Moonraker** for filament sync. See the
 ## Dashboard Overview
 
 The dashboard is one screen that also works on a phone and in OrcaSlicer's
-device tab:
+device tab. It updates live, the moment the printer reports a change:
 
 - **Camera** — live view with light, snapshot, fullscreen and stop. If the
   stream is off, **Start camera** asks the printer to start it.
@@ -245,8 +245,8 @@ nothing is printing.
 - **Notifications** — see [Notifications](#notifications).
 - **Plugins** — turn plugins on or off (restarts the bridge) and open their
   settings.
-- **System** — version and updates, live logs, HTTP request logging, how
-  often the dashboard refreshes, and restarting the bridge.
+- **System** — version and updates, live logs, HTTP request logging and
+  restarting the bridge.
 
 Changes are collected and applied with **Save and restart**, which writes
 `config.ini` and restarts the bridge.

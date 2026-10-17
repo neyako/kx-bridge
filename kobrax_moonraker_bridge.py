@@ -135,6 +135,9 @@ class KobraXBridge(MqttCallbacksMixin, AmsFilamentMixin,
         # late for that first use, so a constructor override exists too.
         self._cfg_path_override = cfg_path
         self.ws_clients: set[web.WebSocketResponse] = set()
+        # (loop, asyncio.Event) per open /api/state/stream, the dashboard's live feed
+        self._state_streams: set = set()
+        self._closing = False  # set on shutdown so open streams end instead of holding it up
         # In-memory KV store for Moonraker /server/database/item (moonraker-obico,
         # mainsail presets etc.). Not persistent - does not survive a restart.
         self._moonraker_kv_store: dict[str, dict] = {}
@@ -402,6 +405,7 @@ class KobraXBridge(MqttCallbacksMixin, AmsFilamentMixin,
     _STATIC_STATUS_OBJECTS = ("configfile", "webhooks", "heaters", "history")
 
     def _push_status_update(self):
+        self._wake_state_streams()
         if not self.ws_clients:
             return
         objs = self._build_printer_objects()
@@ -419,6 +423,15 @@ class KobraXBridge(MqttCallbacksMixin, AmsFilamentMixin,
             except Exception:
                 dead.add(ws)
         self.ws_clients -= dead
+
+    def _wake_state_streams(self):
+        """Tells every open /api/state/stream that the state changed. Runs on
+        the MQTT thread as well as on the event loop."""
+        for loop, changed in list(self._state_streams):
+            try:
+                loop.call_soon_threadsafe(changed.set)
+            except RuntimeError:  # loop already closed (shutdown)
+                self._state_streams.discard((loop, changed))
 
     def _build_mmu_object(self) -> dict:
       # POSITIONSTREU: ein Gate je physischem Slot, in Reihenfolge. Leere Slots
@@ -1036,6 +1049,12 @@ def build_app(bridge: KobraXBridge) -> web.Application:
     )
     r = app.router
 
+    async def _end_state_streams(_app):
+        # aiohttp waits up to 60 s for open requests on shutdown; streams never finish on their own
+        bridge._closing = True
+        bridge._wake_state_streams()
+    app.on_shutdown.append(_end_state_streams)
+
     # Moonraker API
     r.add_get("/server/info",                bridge.handle_server_info)
     r.add_get("/printer/info",               bridge.handle_printer_info)
@@ -1090,6 +1109,7 @@ def build_app(bridge: KobraXBridge) -> web.Application:
     r.add_post("/api/camera/stop",         bridge.handle_api_camera_stop)
     r.add_post("/api/camera/reset",        bridge.handle_api_camera_reset)
     r.add_get("/api/state",                bridge.handle_api_state)
+    r.add_get("/api/state/stream",         bridge.handle_api_state_stream)
     r.add_get("/api/settings",             bridge.handle_api_settings_get)
     r.add_post("/api/settings",            bridge.handle_api_settings_post)
     r.add_get("/api/update/check",         bridge.handle_api_update_check)

@@ -243,6 +243,7 @@ class MqttCallbacksMixin:
                  "kind": kind, "title": title, "text": text, **extra}
         self._events.append(event)
         self._plugins.dispatch("on_print_event", self, event)
+        self._wake_state_streams()  # event_seq is part of the state
 
     @staticmethod
     def _lifecycle_group(kobra_state: str) -> str:

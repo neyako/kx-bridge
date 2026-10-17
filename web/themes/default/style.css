@@ -234,7 +234,15 @@ svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.75;str
 /* ── forms ── */
 .inp{height:34px;min-width:0;padding:0 11px;border-radius:var(--r-s);background:var(--s1);border:1px solid var(--line2);color:var(--tx);font:inherit;font-size:13.5px}
 .inp:focus{outline:none;border-color:#fff}
-select.inp{padding-right:28px;-webkit-appearance:none;appearance:none;background-image:linear-gradient(45deg,transparent 50%,#a6a6b0 50%),linear-gradient(135deg,#a6a6b0 50%,transparent 50%);background-position:calc(100% - 15px) 15px,calc(100% - 10px) 15px;background-size:5px 5px;background-repeat:no-repeat}
+/* custom dropdown: a button over a hidden <select>, its list reuses .menu */
+.dd{display:flex;align-items:center;text-align:left;cursor:pointer;white-space:nowrap;padding-right:28px;background-image:linear-gradient(45deg,transparent 50%,#a6a6b0 50%),linear-gradient(135deg,#a6a6b0 50%,transparent 50%);background-position:calc(100% - 15px) 15px,calc(100% - 10px) 15px;background-size:5px 5px;background-repeat:no-repeat}
+.dd>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.dd[aria-expanded="true"]{border-color:#fff}
+.ddm{position:fixed;z-index:70;overflow:auto;max-width:calc(100vw - 16px)}
+.ddm>button>span{flex:1;min-width:0}
+.ddm>button.on{background:var(--s3)}
+.ddm>button[disabled]{opacity:.4;cursor:default}
+.ddg{padding:8px 10px 4px;font-size:12px;font-weight:600;color:var(--tx3)}
 .fld{display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--tx2)}
 .fld .inp{width:100%}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -294,9 +302,10 @@ select.inp{padding-right:28px;-webkit-appearance:none;appearance:none;background
 #settings-main .rows .l{white-space:normal}
 .stack{display:flex;flex-direction:column;gap:6px}
 .pr{display:flex;align-items:center;gap:12px;padding:10px 10px 10px 12px;background:var(--s2);border-radius:12px;flex-wrap:wrap}
-.pr>div:nth-child(2){flex:1;min-width:160px}
+/* the text column takes the room and wraps; controls keep their size at the right edge */
+.pr>div:not([class]){flex:1 1 160px;min-width:0}
 .pr b{font-weight:600}
-.pr .r{margin-left:auto;display:flex;gap:6px;align-items:center}
+.pr .r{margin-left:auto;display:flex;gap:6px;align-items:center;flex:none}
 .pr .form{width:100%;display:flex;flex-direction:column;gap:8px;padding:6px 0 2px}
 .pr .form .sub{font-size:13px;font-weight:600;margin-top:8px}
 .chan2{display:flex;flex-direction:column;gap:10px;padding:12px;background:var(--s2);border-radius:12px}
