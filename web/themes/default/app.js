@@ -608,6 +608,27 @@
     }
   }
 
+  // the settings tab follows the scroll position; on a phone the tab row
+  // scrolls along so the current tab stays visible
+  var spyQ = false;
+  function settingsSpy() {
+    spyQ = false;
+    if (view !== 'settings') return;
+    var nav = $('snav'), links = nav.children, row = nav.offsetHeight < 80, cur = links[0], i;
+    var line = Math.max((row ? nav.getBoundingClientRect().bottom : 54) + 40, window.innerHeight * .3);  // a section counts once its heading is in the top third
+    for (i = 0; i < links.length; i++) {
+      var sec = $('s-' + links[i].getAttribute('href').split('/')[1]);
+      if (sec && sec.getBoundingClientRect().top <= line) cur = links[i];
+    }
+    // the last sections can't scroll up to the line: at the bottom, the last tab
+    if (window.innerHeight + window.pageYOffset >= document.documentElement.scrollHeight - 2) cur = links[links.length - 1];
+    for (i = 0; i < links.length; i++) links[i].className = links[i] === cur ? 'on' : '';
+    if (row && (cur.offsetLeft < nav.scrollLeft || cur.offsetLeft + cur.offsetWidth > nav.scrollLeft + nav.clientWidth)) nav.scrollLeft = cur.offsetLeft - 12;
+  }
+  window.addEventListener('scroll', function () {
+    if (!spyQ && view === 'settings') { spyQ = true; requestAnimationFrame(settingsSpy); }
+  });
+
   // ══ Files ═════════════════════════════════════════════════════════════════
   var F = {tab: 'store', store: [], printer: null, sel: null, q: '', loaded: false, thumbs: {}};
   function loadStore() {
