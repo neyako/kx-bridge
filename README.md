@@ -122,13 +122,21 @@ With stock OrcaSlicer, set **Printer Agent → Moonraker** (the bundled
 `kobra_x_orcaslicer_preset.zip` already does) to get **Sync filaments** from
 the printer and the device tab's print button; both work against the bridge.
 
-**Print time with color changes:** the printer swaps filament itself, so
-OrcaSlicer only knows how long a swap takes from **Printer settings →
-Multimaterial → Filament load time**. The bundled preset uses 35 s per swap,
-the cut-to-purge time Tom's Hardware measured on the Kobra X's cam-switched
-head (OrcaSlicer's own Kobra X profile still has 0). If your estimates are
-still off, set it to `(real print time − Orca's estimate) ÷ number of color
-changes`.
+**Print time with color changes:** the printer swaps filament itself, and
+the Kobra X profile describes each swap only as `;;;` comments that OrcaSlicer
+skips, so Orca's estimate misses about a minute per swap (52–60 s measured:
+cut, move, purge). The bridge adds those comments up when a file is uploaded,
+so the time shown in Files, in the print dialog and the time left on the
+dashboard include the swaps. For Orca's own estimate, the bundled preset sets
+**Printer settings → Multimaterial → Filament load time** to 55 s (Orca's
+built-in Kobra X profile has 0).
+
+**"The acceleration setting exceeds the printer's maximum acceleration":**
+OrcaSlicer checks travel acceleration against the *extruding* limit for
+Klipper printers, so with the Kobra X profiles (travel 10000, extruding limit
+6500) it warns and slows every travel move to 6500. The bundled preset sets
+**Printer settings → Motion ability → Maximum acceleration when extruding** to
+10000 like the travel limit; no extrusion acceleration is above 6000.
 
 ---
 

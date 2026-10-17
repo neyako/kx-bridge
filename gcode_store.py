@@ -81,6 +81,12 @@ class GCodeStore:
                     self._conn.commit()
                 except Exception:
                     pass
+            # Migration: per-swap times from the G-code ([[layer, seconds], ...]) for the ETA
+            try:
+                self._conn.execute("ALTER TABLE gcode_files ADD COLUMN swap_times TEXT")
+                self._conn.commit()
+            except Exception:
+                pass
             # Migration: flag for web uploads (warning before print)
             try:
                 self._conn.execute("ALTER TABLE gcode_files ADD COLUMN web_unverified INTEGER NOT NULL DEFAULT 0")
@@ -93,7 +99,8 @@ class GCodeStore:
                   gcode_filaments: list | None = None,
                   web_unverified: bool = False,
                   layer_height: float = 0.0,
-                  first_layer_height: float = 0.0) -> str:
+                  first_layer_height: float = 0.0,
+                  swap_times: list | None = None) -> str:
         """Saves a GCode file to disk and DB. Returns the path."""
         safe_name = os.path.basename(filename)
         path = os.path.join(self._gcode_dir, safe_name)
@@ -104,9 +111,10 @@ class GCodeStore:
             filaments_json = json.dumps(gcode_filaments) if gcode_filaments else None
             self._conn.execute(
                 """INSERT OR REPLACE INTO gcode_files
-                   (id, filename, path, size_bytes, uploaded_at, thumbnail_b64, est_print_time_sec, gcode_filaments, web_unverified, layer_height, first_layer_height)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-                (file_id, filename, path, len(data), now, thumbnail_b64 or None, est_time_sec or None, filaments_json, 1 if web_unverified else 0, layer_height or None, first_layer_height or None)
+                   (id, filename, path, size_bytes, uploaded_at, thumbnail_b64, est_print_time_sec, gcode_filaments, web_unverified, layer_height, first_layer_height, swap_times)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (file_id, filename, path, len(data), now, thumbnail_b64 or None, est_time_sec or None, filaments_json, 1 if web_unverified else 0, layer_height or None, first_layer_height or None,
+                 json.dumps(swap_times) if swap_times else None)
             )
             self._conn.commit()
         return path

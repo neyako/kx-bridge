@@ -120,13 +120,21 @@ mitgelieferte `kobra_x_orcaslicer_preset.zip` macht das schon), dann
 funktionieren **Filamente synchronisieren** und der Drucken-Button im
 Geräte-Tab mit der Bridge.
 
-**Druckzeit bei Farbwechseln:** Der Drucker wechselt das Filament selbst, daher
-kennt OrcaSlicer die Dauer nur aus **Druckereinstellungen → Multimaterial →
-Filament-Ladezeit**. Das Preset nutzt 35 s pro Wechsel, die von Tom's Hardware
-gemessene Zeit vom Schneiden bis zum Spülen am Kobra-X-Kopf mit Nockenwelle
-(OrcaSlicers eigenes Kobra-X-Profil hat noch 0). Stimmt die Schätzung trotzdem
-nicht, setze
-`(echte Druckzeit − Orca-Schätzung) ÷ Anzahl Farbwechsel`.
+**Druckzeit bei Farbwechseln:** Der Drucker wechselt das Filament selbst, und
+das Kobra-X-Profil beschreibt jeden Wechsel nur als `;;;`-Kommentare, die
+OrcaSlicer überspringt. Orcas Schätzung fehlt daher etwa eine Minute pro
+Wechsel (gemessen 52–60 s: Schneiden, Fahren, Spülen). Die Bridge zählt diese
+Kommentare beim Upload zusammen, sodass die Zeit unter Dateien, im Druckdialog
+und die Restzeit im Dashboard die Wechsel enthalten. Für Orcas eigene Schätzung
+setzt das Preset **Druckereinstellungen → Multimaterial → Filament-Ladezeit**
+auf 55 s (Orcas eingebautes Kobra-X-Profil hat 0).
+
+**„The acceleration setting exceeds the printer's maximum acceleration":**
+OrcaSlicer prüft bei Klipper-Druckern die Fahrbeschleunigung gegen das Limit
+für Extrusion. Mit den Kobra-X-Profilen (Fahren 10000, Extrusionslimit 6500)
+warnt Orca daher und bremst jede Fahrbewegung auf 6500. Das Preset setzt
+**Maximale Beschleunigung beim Extrudieren** auf 10000 wie das Fahrlimit; keine
+Extrusionsbeschleunigung liegt über 6000.
 
 ---
 

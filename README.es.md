@@ -122,12 +122,21 @@ filamentos** y el botón de imprimir de la pestaña del dispositivo funcionen co
 el puente.
 
 **Tiempo de impresión con cambios de color:** la impresora cambia el filamento
-por sí misma, así que OrcaSlicer solo sabe cuánto tarda un cambio por
-**Ajustes de impresora → Multimaterial → Tiempo de carga de filamento**. El
-preset usa 35 s por cambio, el tiempo de corte a purga que Tom's Hardware midió
-en el cabezal con leva de la Kobra X (el perfil Kobra X de OrcaSlicer aún tiene
-0). Si la estimación sigue sin cuadrar, usa
-`(tiempo real − estimación de Orca) ÷ número de cambios de color`.
+por sí misma, y el perfil de la Kobra X describe cada cambio solo como
+comentarios `;;;` que OrcaSlicer ignora, así que su estimación pierde cerca de
+un minuto por cambio (medido: 52–60 s de corte, movimiento y purga). El puente
+suma esos comentarios al subir el archivo, de modo que el tiempo en Archivos,
+en el diálogo de impresión y el tiempo restante del panel incluyen los cambios.
+Para la estimación propia de Orca, el preset pone **Ajustes de impresora →
+Multimaterial → Tiempo de carga de filamento** en 55 s (el perfil Kobra X
+integrado de Orca tiene 0).
+
+**"The acceleration setting exceeds the printer's maximum acceleration":**
+OrcaSlicer compara la aceleración de desplazamiento con el límite de extrusión
+en impresoras Klipper, así que con los perfiles de la Kobra X (desplazamiento
+10000, límite de extrusión 6500) avisa y frena cada desplazamiento a 6500. El
+preset pone **Aceleración máxima al extruir** en 10000 como el límite de
+desplazamiento; ninguna aceleración de extrusión pasa de 6000.
 
 ---
 

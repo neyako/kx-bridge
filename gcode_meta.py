@@ -43,6 +43,63 @@ def _parse_gcode_estimated_time(data: bytes) -> int:
     return secs
 
 
+_FLUSH_BLOCK = re.compile(rb"^; FLUSH_START\r?$(.*?)^; FLUSH_END", re.M | re.S)
+
+
+def _parse_swap_times(data: bytes) -> list[list]:
+    """[[layer, seconds], ...] for every filament swap, in file order.
+
+    Anycubic's swap G-code (used by the Kobra X profiles in OrcaSlicer and
+    Anycubic Slicer Next) describes what the printer does after T<n> as
+    ';;; ' comment lines: cutting, purging (G1 E... F...) and dwells
+    (M400 P<ms>). Anycubic's slicer counts them, stock OrcaSlicer skips them,
+    so its estimate misses about a minute per swap. layer = how many
+    ;LAYER_CHANGE markers come before the swap (0 = start G-code)."""
+    out, layer, pos = [], 0, 0
+    for m in _FLUSH_BLOCK.finditer(data):
+        layer += data.count(b"\n;LAYER_CHANGE", pos, m.start())
+        pos = m.end()
+        secs, v_lim, x, z = 0.0, 1e9, None, None
+        for raw in m.group(1).split(b"\n"):
+            if not raw.startswith(b";;; "):
+                continue
+            words = raw[4:].split(b";")[0].decode("ascii", "ignore").split()
+            if not words:
+                continue
+            try:
+                if words[0] == "M400":
+                    secs += sum(float(w[1:]) for w in words[1:] if w[0] == "P") / 1000
+                elif words[0] == "SET_VELOCITY_LIMIT":
+                    v_lim = next((float(w[9:]) for w in words if w.startswith("VELOCITY=")), v_lim)
+                elif words[0] in ("G0", "G1"):
+                    a = {w[0]: float(w[1:]) for w in words[1:] if w[0] in "XZEF" and len(w) > 1}
+                    if "F" not in a:
+                        continue
+                    d = abs(a.get("E", 0.0))
+                    # the start position isn't in the block: assume mid-bed for X, a 0.6 mm hop for Z
+                    if "X" in a:
+                        d, x = max(d, abs(a["X"] - x) if x is not None else 135.0), a["X"]
+                    if "Z" in a:
+                        d, z = max(d, abs(a["Z"] - z) if z is not None else 0.6), a["Z"]
+                    secs += d / min(a["F"] / 60, v_lim)
+            except (ValueError, ZeroDivisionError):
+                continue
+        out.append([layer, round(secs, 1)])
+    return out
+
+
+def _parse_swap_allowance(data: bytes) -> float:
+    """Seconds the slicer itself already counted per filament change (OrcaSlicer's
+    machine_load/unload_filament_time and tool change time, from the config block
+    at the end of the file), so the exact swap time isn't counted twice."""
+    tail = data[-65536:].decode("utf-8", errors="ignore")
+    total = 0.0
+    for key in ("machine_load_filament_time", "machine_unload_filament_time", "machine_tool_change_time"):
+        m = re.search(rf"^;\s*{key}\s*=\s*([0-9.]+)", tail, re.M)
+        total += float(m.group(1)) if m else 0.0
+    return total
+
+
 def _parse_gcode_layer_heights(data: bytes) -> tuple[float, float]:
     """Reads (layer_height, initial_layer_height) from the OrcaSlicer/PrusaSlicer
     GCode header. Both are stored as a config block at the end of the GCode.
