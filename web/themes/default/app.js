@@ -1168,7 +1168,6 @@
     }).join(' · '));
     renderPrinters(); renderNotify(); renderPluginList();
   }
-  var editPrinter = false;
   function renderPrinters() {
     if (!SET.orig) return;
     var cur = currentPrinter(), h = '';
@@ -1177,10 +1176,10 @@
       var st = isCur ? S : others[p.id], si = st ? stateInfo(st) : {c: 'tx3', t: ''};
       h += '<div class="pr"><span class="dot ' + si.c + '"></span><div><b>' + esc(isCur ? sv('printer_name') || p.name : p.name) + '</b><small>' +
         esc(p.printer_ip) + (si.t ? ' · ' + esc(si.t.toLowerCase()) : '') + (p.has_power_control ? ' · smart plug' : '') + '</small></div><div class="r">' +
-        (isCur ? '<button class="btn" data-pedit>' + (editPrinter ? 'Close' : 'Edit') + '</button>' :
+        (isCur ? '<button class="btn" data-pedit>Edit</button>' :
           '<a class="btn" href="' + esc(p.bridge_url + '/#settings') + '">Open</a>') +
         (printers.length > 1 ? '<button class="ib" data-prm="' + esc(p.id) + '" aria-label="Remove printer" title="Remove printer">' + ic('trash') + '</button>' : '') +
-        '</div>' + (isCur && editPrinter ? printerForm() : '') + '</div>';
+        '</div></div>';
     });
     h += '<div class="pr padd"><span class="tx3">' + ic('plus') + '</span><div><b>Add printer</b><small>Turn on LAN mode on the printer. Its credentials are read automatically.</small></div>' +
       '<div class="r"><input class="inp" id="add-ip" placeholder="Add a printer by IP"><button class="btn primary" data-padd>Add</button></div></div>';
@@ -1192,7 +1191,7 @@
     function f(key, label, ph) {
       return '<label class="fld">' + label + '<input class="inp" data-skey="' + key + '" value="' + esc(sv(key) || '') + '"' + (ph ? ' placeholder="' + ph + '"' : '') + '></label>';
     }
-    return '<div class="form"><div class="grid2">' + f('printer_name', 'Name') + f('printer_ip', 'IP address') + '</div>' +
+    return '<div class="grid2">' + f('printer_name', 'Name') + f('printer_ip', 'IP address') + '</div>' +
       '<b class="sub">Smart plug in Home Assistant</b><div class="grid2">' + f('power_ha_url', 'Home Assistant URL', 'http://homeassistant.local:8123') +
       '<label class="fld">Long-lived access token<input class="inp" type="password" data-skey="power_ha_token" value="' + esc(sv('power_ha_token') || '') +
       '" placeholder="Profile → Security"></label>' + f('power_ha_entity', 'Plug entity', 'switch.kobra_x') +
@@ -1201,7 +1200,12 @@
       f('power_on_url', 'Power-on URL', 'http://plug/cm?cmnd=Power%20on') + f('power_off_url', 'Power-off URL') +
       f('power_status_url', 'Status URL') +
       '<div class="rows"><div><span class="l">Show the plug\'s current state instead of the action</span><button class="tog' +
-      (+sv('power_status_inverted') ? ' on' : '') + '" data-key="power_status_inverted" role="switch"></button></div></div></div>';
+      (+sv('power_status_inverted') ? ' on' : '') + '" data-key="power_status_inverted" role="switch"></button></div></div>';
+  }
+  function openPrinterEdit() {
+    var cur = currentPrinter() || printers[0] || {};
+    openDlg('<div class="dform">' + dlgHead('', sv('printer_name') || cur.name || 'Printer', esc(cur.printer_ip || '')) + printerForm() +
+      '<div class="foot"><button class="btn primary grow" data-close>Done</button></div></div>', 'narrow', renderSettings);
   }
   function pluginById(id) { for (var i = 0; i < pluginList.length; i++) if (pluginList[i].id === id) return pluginList[i]; return null; }
   function renderNotify() {
@@ -1261,14 +1265,12 @@
     return '<label class="fld">' + label + '<input class="inp" type="' + type + '" data-skey="' + esc(f.key) + '" data-stype="' + esc(f.type) +
       '" value="' + esc(v == null ? '' : v) + '"></label>';
   }
-  var pgId = null;
   function openPluginSettings(id) {
     var p = pluginById(id);
     if (!p) return;
-    pgId = id;
     (p.fields || []).forEach(function (f) { f.plugin = id; });
-    openDlg('<div class="pgen" id="pgen"></div>', 'narrow', function () { pgId = null; renderSettings(); });
-    $('pgen').innerHTML = dlgHead('', p.name, esc(p.description || '')) + '<div class="hd"></div>' +
+    openDlg('<div class="pgen dform" id="pgen"></div>', 'narrow', renderSettings);
+    $('pgen').innerHTML = dlgHead('', p.name, esc(p.description || '')) +
       (p.fields || []).map(fieldHtml).join('') + '<div id="pg-w"></div>' +
       '<div class="foot"><button class="btn primary grow" data-close>Done</button></div>';
     var host = $('pg-w');
@@ -1291,7 +1293,11 @@
         }).join('') + '</div><div class="foot"><button class="btn ghost" data-close>Cancel</button><button class="btn primary grow" data-vsave>Save</button></div>';
     }
     openDlg('<div id="vd">' + body() + '</div>', 'narrow');
-    openVendors.toggle = function (n) { var i = sel.indexOf(n); if (i >= 0) sel.splice(i, 1); else sel.push(n); var sc = $('dlg').scrollTop; $('vd').innerHTML = body(); $('dlg').scrollTop = sc; };
+    openVendors.toggle = function (n, btn) {  // in place: re-rendering the list scrolled it back to the top
+      var i = sel.indexOf(n), box = btn.querySelector('.box');
+      if (i >= 0) sel.splice(i, 1); else sel.push(n);
+      box.className = 'box' + (i < 0 ? ' on' : ''); box.innerHTML = i < 0 ? ic('check') : '';
+    };
     openVendors.save = function () {
       api('/kx/filament/visible_vendors', {vendors: sel}).then(function (j) {
         VENDORS = j.result || sel; setText('vendors-sum', VENDORS.length ? VENDORS.join(', ') : 'All brands'); closeDlg(); toast('Saved');
@@ -1303,9 +1309,9 @@
     var names = {pla: 'PLA', pla_plus: 'PLA+', petg: 'PETG', tpu: 'TPU', abs_asa: 'ABS / ASA', pa_pc: 'PA / PC'};
     openDlg(dlgHead('', 'Dryer presets', 'Temperature 30–80 °C, time in hours') + '<div class="hd"></div><div class="stack">' + Object.keys(pr).map(function (k) {
       var p = pr[k];
-      return '<div class="pr"><div><b>' + esc(names[k] || p.name || k) + '</b></div><div class="r"><input class="inp num" type="number" min="30" max="80" data-dp="' + k +
-        ':temp" value="' + p.temp + '" style="width:80px" aria-label="Temperature"> °C <input class="inp num" type="number" min="0.5" max="24" step="0.5" data-dp="' + k + ':h" value="' +
-        (p.duration_sec / 3600) + '" style="width:80px" aria-label="Hours"> h</div></div>';
+      return '<div class="pr dpr"><div><b>' + esc(names[k] || p.name || k) + '</b></div><div class="r"><input class="inp num" type="number" min="30" max="80" data-dp="' + k +
+        ':temp" value="' + p.temp + '" aria-label="Temperature"> °C <input class="inp num" type="number" min="0.5" max="24" step="0.5" data-dp="' + k + ':h" value="' +
+        (p.duration_sec / 3600) + '" aria-label="Hours"> h</div></div>';
     }).join('') + '</div><div class="foot"><button class="btn ghost" data-close>Cancel</button><button class="btn primary grow" data-dpsave>Apply</button></div>', 'narrow');
     openDryPresets.apply = function () {
       var inputs = document.querySelectorAll('[data-dp]');
@@ -1551,10 +1557,10 @@
     if (t.hasAttribute('data-key') && (t.className.indexOf('tog') >= 0 || t.hasAttribute('data-chk'))) {
       var sk = t.getAttribute('data-key');
       setVal(sk, +sv(sk) ? 0 : 1);
-      if (pgId) { var pv0 = t.className.indexOf('tog') >= 0; if (pv0) t.className = 'tog' + (+sv(sk) ? ' on' : ''); return; }
+      if (t.closest('#dlg')) { if (t.className.indexOf('tog') >= 0) t.className = 'tog' + (+sv(sk) ? ' on' : ''); return; }
       return renderSettings();
     }
-    if (t.hasAttribute('data-pedit')) { editPrinter = !editPrinter; return renderPrinters(); }
+    if (t.hasAttribute('data-pedit')) return openPrinterEdit();
     if (t.hasAttribute('data-padd')) {
       var ip = $('add-ip').value.trim();
       if (!ip) return toast('Enter the printer\'s IP address', true);
@@ -1589,7 +1595,7 @@
       if (PROFS) return openVendors();
       return api('/kx/filament/profiles').then(function (j) { PROFS = j.result || []; openVendors(); }).catch(fail);
     }
-    if ((a = t.getAttribute('data-vend'))) return openVendors.toggle(a);
+    if ((a = t.getAttribute('data-vend'))) return openVendors.toggle(a, t);
     if (t.hasAttribute('data-vsave')) return openVendors.save();
     if (id === 'drypre-btn') return openDryPresets();
     if (t.hasAttribute('data-dpsave')) return openDryPresets.apply();
@@ -1612,7 +1618,7 @@
       return;
     }
     if (id === 'save-go') return saveSettings();
-    if (id === 'save-discard') { SET.edit = {}; updSavebar(); editPrinter = false; return renderSettings(); }
+    if (id === 'save-discard') { SET.edit = {}; updSavebar(); return renderSettings(); }
   });
 
   document.addEventListener('input', function (ev) {

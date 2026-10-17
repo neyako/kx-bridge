@@ -311,8 +311,6 @@ svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.75;str
 .pr>div:not([class]){flex:1 1 160px;min-width:0}
 .pr b{font-weight:600}
 .pr .r{margin-left:auto;display:flex;gap:6px;align-items:center;flex:none}
-.pr .form{width:100%;display:flex;flex-direction:column;gap:8px;padding:6px 0 2px}
-.pr .form .sub{font-size:13px;font-weight:600;margin-top:8px}
 .chan2{display:flex;flex-direction:column;gap:10px;padding:12px;background:var(--s2);border-radius:12px}
 .chan2 .t{display:flex;align-items:center;gap:10px}
 .chan2 .t b{font-weight:600}
@@ -321,7 +319,13 @@ svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.75;str
 .chk{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
 .chk button{display:flex;align-items:center;gap:9px;padding:11px 12px;background:var(--s2);border-radius:12px;font-size:13.5px;text-align:left}
 .savebar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:35;display:flex;align-items:center;gap:10px;padding:8px 8px 8px 16px;border-radius:14px;background:var(--s2);border:1px solid var(--line2);box-shadow:0 18px 48px rgba(0,0,0,.7);font-size:13.5px;max-width:calc(100vw - 24px)}
-.pgen .fld+.fld{margin-top:10px}
+/* forms in sheets (plugin settings, printer): one rhythm for fields, switch rows and subheads */
+.dform>.dh{margin-bottom:6px}
+.dform>.fld,.dform>.grid2,.dform>.rows{margin-top:12px}
+.dform>.sub{display:block;margin-top:22px;font-size:13px;font-weight:600}
+.dlg .rows .l{white-space:normal}  /* long switch labels wrap instead of pushing the switch out */
+.dpr>div:not([class]){flex:1 1 60px}
+.dpr .inp{width:76px}
 .pgen .kx-plugin-slot{margin-top:12px}
 
 /* ── dialogs ── */
@@ -455,7 +459,11 @@ svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.75;str
   .savebar .sbx{display:none}  /* the button says it restarts */
   .grid2,.chk{grid-template-columns:1fr 1fr}
   .dlg,.dlg.narrow{top:0;left:0;transform:none;width:100%;max-width:100%;height:100%;max-height:none;border:0;border-radius:0;padding:14px 14px calc(14px + env(safe-area-inset-bottom))}
-  .dlg .foot{position:-webkit-sticky;position:sticky;bottom:0;background:var(--s1);padding:10px 0 0}
+  /* the footer reaches the sheet's bottom edge: content can't scroll into the padding below it */
+  .dlg .foot{position:-webkit-sticky;position:sticky;bottom:calc(-14px - env(safe-area-inset-bottom));background:var(--s1);
+    padding:10px 0 calc(14px + env(safe-area-inset-bottom));margin-bottom:calc(-14px - env(safe-area-inset-bottom))}
+  .vlist{max-height:none}
+  .dpr .inp{width:64px}
   .mrow{grid-template-columns:1fr 22px;row-gap:8px}
   .mrow .arr{display:none}
   .mrow .st{grid-row:1;grid-column:2}
