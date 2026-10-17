@@ -601,20 +601,29 @@
       render();
     }
     if (v === 'settings') {
-      var sec = parts[1] && $('s-' + parts[1]);
-      if (sec) setTimeout(function () { sec.scrollIntoView({block: 'start'}); }, 50);
-      var links = $('snav').children;
-      for (var i = 0; i < links.length; i++) links[i].className = links[i].getAttribute('href') === '#' + h ? 'on' : '';
+      // phone: the tabs switch sections, one at a time (CSS shows only .on);
+      // desktop: one page, the tab scrolls to its section
+      var name = parts[1] || 'printers', sec = $('s-' + name), secs = document.querySelectorAll('#settings-main > section');
+      for (var j = 0; j < secs.length; j++) secs[j].className = secs[j].id === 's-' + name ? 'on' : '';
+      if ($('snav').offsetHeight < 80) window.scrollTo(0, 0);
+      else if (parts[1] && sec) setTimeout(function () { sec.scrollIntoView({block: 'start'}); }, 50);
+      var nav = $('snav'), links = nav.children;
+      for (var i = 0; i < links.length; i++) {
+        links[i].className = links[i].getAttribute('href') === '#settings/' + name ? 'on' : '';
+        // phone: a link straight to a later tab scrolls the tab row to it
+        if (links[i].className && nav.scrollWidth > nav.clientWidth &&
+            (links[i].offsetLeft < nav.scrollLeft || links[i].offsetLeft + links[i].offsetWidth > nav.scrollLeft + nav.clientWidth)) nav.scrollLeft = links[i].offsetLeft - 12;
+      }
     }
   }
 
-  // the settings tab follows the scroll position; on a phone the tab row
-  // scrolls along so the current tab stays visible
+  // desktop: the settings tab follows the scroll position
   var spyQ = false;
   function settingsSpy() {
     spyQ = false;
     if (view !== 'settings') return;
     var nav = $('snav'), links = nav.children, row = nav.offsetHeight < 80, cur = links[0], i;
+    if (row) return;  // phone: one section at a time, the route marks the tab
     var line = Math.max((row ? nav.getBoundingClientRect().bottom : 54) + 40, window.innerHeight * .3);  // a section counts once its heading is in the top third
     for (i = 0; i < links.length; i++) {
       var sec = $('s-' + links[i].getAttribute('href').split('/')[1]);
@@ -623,7 +632,6 @@
     // the last sections can't scroll up to the line: at the bottom, the last tab
     if (window.innerHeight + window.pageYOffset >= document.documentElement.scrollHeight - 2) cur = links[links.length - 1];
     for (i = 0; i < links.length; i++) links[i].className = links[i] === cur ? 'on' : '';
-    if (row && (cur.offsetLeft < nav.scrollLeft || cur.offsetLeft + cur.offsetWidth > nav.scrollLeft + nav.clientWidth)) nav.scrollLeft = cur.offsetLeft - 12;
   }
   window.addEventListener('scroll', function () {
     if (!spyQ && view === 'settings') { spyQ = true; requestAnimationFrame(settingsSpy); }
@@ -1172,8 +1180,8 @@
         (printers.length > 1 ? '<button class="ib" data-prm="' + esc(p.id) + '" aria-label="Remove printer" title="Remove printer">' + ic('trash') + '</button>' : '') +
         '</div>' + (isCur && editPrinter ? printerForm() : '') + '</div>';
     });
-    h += '<div class="pr"><span class="tx3">' + ic('plus') + '</span><div><b>Add printer</b><small>Turn on LAN mode on the printer. Its credentials are read automatically.</small></div>' +
-      '<div class="r"><input class="inp" id="add-ip" placeholder="Printer IP" style="width:140px"><button class="btn primary" data-padd>Add</button></div></div>';
+    h += '<div class="pr padd"><span class="tx3">' + ic('plus') + '</span><div><b>Add printer</b><small>Turn on LAN mode on the printer. Its credentials are read automatically.</small></div>' +
+      '<div class="r"><input class="inp" id="add-ip" placeholder="Add a printer by IP"><button class="btn primary" data-padd>Add</button></div></div>';
     var host = $('printers-list'), focused = document.activeElement && document.activeElement.getAttribute('data-skey');
     setHtml(host, h);
     if (focused) { var el = host.querySelector('[data-skey="' + focused + '"]'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }
@@ -1225,8 +1233,10 @@
       var on = p.state === 'ok', status = p.error ? '<span class="err">' + esc(p.error) + '</span>' :
         on ? (p.configured ? '<span class="ok">' + (p.healthy ? 'Working' : 'Set up') + '</span>' : 'Not set up') : 'Off';
       var hasSettings = on && ((p.fields && p.fields.length) || (p.widgets || []).some(function (w) { return (w.slot || 'settings') === 'settings'; }));
-      return '<div class="pr"><div><b>' + esc(p.name) + '</b><small>' + esc(p.description || '') + ' · ' + status + '</small></div><div class="r">' +
-        (hasSettings ? (p.id === 'notify' ? '<a class="btn" href="#settings/notify">Settings</a>' : '<button class="btn" data-pset="' + esc(p.id) + '">Settings</button>') : '') +
+      var set = ic('sliders') + '<span>Settings</span>';  // a phone shows just the icon
+      return '<div class="pr"><div><b>' + esc(p.name) + '</b><small><span class="pdesc">' + esc(p.description || '') + ' · </span>' + status + '</small></div><div class="r">' +
+        (hasSettings ? (p.id === 'notify' ? '<a class="btn pset" href="#settings/notify" aria-label="Settings">' + set + '</a>' :
+          '<button class="btn pset" data-pset="' + esc(p.id) + '" aria-label="Settings">' + set + '</button>') : '') +
         '<button class="tog' + (on ? ' on' : '') + '" data-ptoggle="' + esc(p.id) + '" role="switch" aria-label="Turn ' + esc(p.name) + (on ? ' off' : ' on') + '"></button></div></div>';
     }).join('');
     setHtml('plugins-list', h || '<div class="note">No plugins found.</div>');

@@ -220,11 +220,11 @@
       <div class="rows">
         <div><span class="l"><span><b>Open the print dialog for new uploads</b><small>When OrcaSlicer sends a file without starting it</small></span></span><button class="tog" data-key="print_start_dialog" role="switch"></button></div>
         <div><span class="l"><span><b>Single-color default slot</b><small>Used when the file has no color info</small></span></span><select class="inp sel" data-key="default_ams_slot" id="s-default-slot"></select></div>
-        <div><span class="l"><b>Auto-leveling before print</b></span><button class="tog" data-key="auto_leveling" role="switch"></button></div>
+        <div><span class="l"><b>Auto-leveling</b></span><button class="tog" data-key="auto_leveling" role="switch"></button></div>
         <div><span class="l"><b>Vibration compensation</b></span><button class="tog" data-key="vibration_compensation" role="switch"></button></div>
-        <div><span class="l"><span><b>Spaghetti detection</b><small>The printer's camera pauses a print that turns into spaghetti. Also for prints started from OrcaSlicer</small></span></span><button class="tog" data-key="ai_detection" role="switch"></button></div>
-        <div><span class="l"><b>Turn camera on at print start</b></span><button class="tog" data-key="camera_on_print" role="switch"></button></div>
-        <div><span class="l"><span><b>Delete file from printer after a successful print</b><small>The bridge keeps its own copy</small></span></span><button class="tog" data-key="delete_printer_file_after_print" role="switch"></button></div>
+        <div><span class="l"><span><b>Spaghetti detection</b><small>The camera pauses a failing print, also when OrcaSlicer starts it</small></span></span><button class="tog" data-key="ai_detection" role="switch"></button></div>
+        <div><span class="l"><b>Camera on at print start</b></span><button class="tog" data-key="camera_on_print" role="switch"></button></div>
+        <div><span class="l"><span><b>Delete from printer after success</b><small>The bridge keeps a copy</small></span></span><button class="tog" data-key="delete_printer_file_after_print" role="switch"></button></div>
         <div><span class="l"><span><b>Warn before printing browser uploads</b><small>Files uploaded here were not checked by the slicer</small></span></span><button class="tog" data-key="web_upload_warning" role="switch"></button></div>
       </div>
     </section>
@@ -236,7 +236,7 @@
       </div>
     </section>
     <section id="s-notify"><div class="hd"><h2>Notifications</h2><span class="x">Sent by the bridge, also when no browser is open</span></div><div id="notify-body"></div></section>
-    <section id="s-plugins"><div class="hd"><h2>Plugins</h2><span class="x">Turning a plugin on or off restarts the bridge</span></div><div class="stack" id="plugins-list"></div></section>
+    <section id="s-plugins"><div class="hd"><h2>Plugins</h2><span class="x">Turning a plugin on or off restarts the bridge</span></div><div class="stack" id="plugins-list"></div><p class="shint">Turning a plugin on or off restarts the bridge.</p></section>
     <section id="s-system"><div class="hd"><h2>System</h2></div>
       <div class="rows num">
         <div><span class="l"><span><b id="ver-t">Version</b><small id="ver-s">Not checked yet</small></span></span><button class="btn" id="upd-btn"><svg class="i"><use href="#i-refresh"/></svg>Check</button></div>

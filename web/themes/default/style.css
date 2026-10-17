@@ -295,7 +295,8 @@ svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.75;str
 .snav a:hover,.snav a.on{background:var(--s2);color:var(--tx)}
 .snav svg.i{width:17px;height:17px}
 #settings-main section{scroll-margin-top:70px}
-#settings-main section{scroll-margin-top:70px}
+.pset svg.i,.shint{display:none}
+.padd .inp{width:170px}
 #settings-main .hd{margin:30px 0 8px}
 #settings-main .hd .x{font-size:12.5px;color:var(--tx3)}
 #settings-main .rows .l b{color:var(--tx);font-weight:550}
@@ -428,13 +429,24 @@ svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.75;str
   .search{order:3;width:100%}.search .inp{width:100%}
   .files .last{display:none}
   .files .btn span{display:none}.files .btn{width:34px;padding:0}
-  .swrap{grid-template-columns:1fr;padding:12px 12px 120px;gap:12px}
-  /* tabs stay under the top bar; the current one is white */
+  .swrap{grid-template-columns:minmax(0,1fr);padding:12px 12px 120px;gap:12px}  /* minmax: one-line rows must not widen the page */
+  /* settings: the tabs (pinned under the top bar, current one white) switch
+     sections, one at a time; compact single-line rows */
   .snav{top:54px;z-index:15;flex-direction:row;overflow-x:auto;gap:4px;margin:0 -12px;padding:8px 12px;background:#000;scrollbar-width:none}
   .snav::-webkit-scrollbar{display:none}
   .snav a{white-space:nowrap;background:var(--s2)}
   .snav a.on{background:#fff;color:#000}
-  #settings-main section{scroll-margin-top:124px}
+  #settings-main>h1,#settings-main section>.hd,#settings-main section{display:none}
+  #settings-main section.on{display:block}
+  #settings-main .rows>div,.pr{min-height:46px;padding:8px 10px 8px 13px;gap:10px}
+  #settings-main .rows .l,#settings-main .rows .l>span{min-width:0;overflow:hidden}
+  #settings-main .rows .l b,.pr b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #settings-main .rows .l small,.pr small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pdesc,.padd>span,.padd>div:not([class]){display:none}
+  .pset{width:34px;padding:0}.pset span{display:none}.pset svg.i{display:block}
+  .padd .r{flex:1;margin-left:0}.padd .inp{flex:1;width:auto}
+  .shint{display:block;margin:10px 2px;font-size:12.5px;color:var(--tx3)}
+  .chan2 .t>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .grid2,.chk{grid-template-columns:1fr 1fr}
   .dlg,.dlg.narrow{top:0;left:0;transform:none;width:100%;max-width:100%;height:100%;max-height:none;border:0;border-radius:0;padding:14px 14px calc(14px + env(safe-area-inset-bottom))}
   .dlg .foot{position:-webkit-sticky;position:sticky;bottom:0;background:var(--s1);padding:10px 0 0}
