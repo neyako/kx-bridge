@@ -1157,7 +1157,9 @@
     var ds = $('s-default-slot'), opts = '<option value="auto">Auto</option>';
     (S.ams_slots || []).forEach(function (s, i) {
       var gi = giOf(s, i);
-      opts += '<option value="' + gi + '">Slot ' + (gi + 1) + (s.type ? ' · ' + esc(s.type) : '') + '</option>';
+      var pr = profiles[gi];
+      opts += '<option value="' + gi + '"' + (s.status === 5 ? ' data-color="' + hex(s.color) + '"' : '') + '>Slot ' + (gi + 1) +
+        (pr && pr.name ? ' · ' + esc(pr.name) : s.type ? ' · ' + esc(s.type) : '') + (s.status === 5 ? '' : ' · empty') + '</option>';
     });
     ds.innerHTML = opts; ds.value = String(sv('default_ams_slot') || 'auto');
     var pr = sv('ace_dry_presets') || {};
@@ -1668,7 +1670,7 @@
   // Every <select>, ours and plugin widgets', stays in the page hidden and
   // keeps its value and change events, so no handler has to know. A button
   // shows the value and opens a menu in the app's style instead of the
-  // system list.
+  // system list. <option data-color="#RRGGBB"> adds a swatch.
   var dd = null;  // trigger button of the open dropdown
   var ddm = document.createElement('div');
   ddm.className = 'menu ddm'; ddm.id = 'ddm'; ddm.setAttribute('role', 'listbox'); ddm.hidden = true;
@@ -1683,11 +1685,16 @@
         b.setAttribute('aria-haspopup', 'listbox'); b.setAttribute('aria-expanded', 'false');
         if (sel.getAttribute('aria-label')) b.setAttribute('aria-label', sel.getAttribute('aria-label'));
         b.style.flex = sel.style.flex; b.style.width = sel.style.width; b.style.minWidth = sel.style.minWidth;
-        b.appendChild(document.createElement('span'));
+        b._sw = document.createElement('i'); b._sw.className = 'ddc'; b._sw.hidden = true;
+        b._lbl = document.createElement('span');
+        b.appendChild(b._sw); b.appendChild(b._lbl);
         sel.parentNode.insertBefore(b, sel);  // before: a wrapping <label> then opens it
         sel.hidden = true;
       }
-      if (b.firstChild.textContent !== txt) b.firstChild.textContent = txt;  // unchanged text must not mutate, or the observer loops
+      if (b._lbl.textContent !== txt) b._lbl.textContent = txt;  // unchanged text must not mutate, or the observer loops
+      var col = (o && o.getAttribute('data-color')) || '';
+      if (b._sw.hidden !== !col) b._sw.hidden = !col;
+      if (col && b._sw.getAttribute('data-c') !== col) { b._sw.setAttribute('data-c', col); b._sw.style.background = col; }
       if (b.disabled !== sel.disabled) b.disabled = sel.disabled;
     }
   }
@@ -1697,8 +1704,10 @@
       var o = sel.options[i], g = o.parentNode.tagName === 'OPTGROUP' ? o.parentNode.label : null, on = i === sel.selectedIndex;
       if (g && g !== grp) h += '<div class="ddg">' + esc(g) + '</div>';
       grp = g;
+      var col = o.getAttribute('data-color');
       h += '<button type="button" role="option" data-ddi="' + i + '" aria-selected="' + on + '"' + (on ? ' class="on"' : '') +
-        (o.disabled ? ' disabled' : '') + '><span>' + esc(o.text) + '</span>' + (on ? ic('check') : '') + '</button>';
+        (o.disabled ? ' disabled' : '') + '>' + (col ? '<i class="ddc" style="background:' + esc(col) + '"></i>' : '') +
+        '<span>' + esc(o.text) + '</span>' + (on ? ic('check') : '') + '</button>';
     }
     ddm.innerHTML = h; ddm.hidden = false;
     var r = b.getBoundingClientRect(), vh = window.innerHeight, below = vh - r.bottom - 14, up = below < 220 && r.top - 14 > below;
