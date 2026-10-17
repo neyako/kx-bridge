@@ -371,8 +371,7 @@ svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.75;str
 .hexrow{display:flex;gap:8px;margin-top:10px}
 .hexrow .inp{flex:1}
 .hexrow input[type=color]{width:44px;height:34px;padding:0;border:0;border-radius:8px;background:none}
-.prof{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:16px;padding:10px 12px;border-radius:10px;background:var(--s2);font-size:13.5px}
-.prof button{margin-left:auto;font-weight:600}
+.prof{margin-top:16px}
 .profsel{margin-top:16px}
 /* skip objects */
 .plate{background:var(--s2);border-radius:12px;padding:10px;display:grid;place-items:center;margin-top:14px}

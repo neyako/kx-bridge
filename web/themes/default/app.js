@@ -1046,8 +1046,9 @@
           return '<option value="' + esc(v) + '"' + (v === E.prof ? ' selected' : '') + '>' + esc((p.is_user ? 'Mine · ' : '') + p.name) + '</option>';
         }).join('') + '</select></label>';
     } else {
-      prof = '<div class="prof"><span class="tx3">OrcaSlicer profile</span><b>' + esc(profName) + '</b>' +
-        (E.profAuto && E.prof ? '<span class="tx3">' + (E.profExact ? 'matches the filament' : 'closest profile') + '</span>' : '') + '<button data-sprof>Change</button></div>';
+      prof = '<div class="pr prof"><div><b>' + esc(profName) + '</b><small>OrcaSlicer profile' +
+        (E.profAuto && E.prof ? ' · ' + (E.profExact ? 'matches the filament' : 'closest match') : '') +
+        '</small></div><div class="r"><button class="btn" data-sprof>Change</button></div></div>';
     }
     var frag = KX._renderFragmentSlot('ams-slot', {globalIndex: gi, arrayIndex: gi, boxId: s.box_id, empty: s.status !== 5,
       material: s.type || '', materialLabel: s.type || '', colorHex: hex(s.color), active: S.ams_loaded_slot === gi,
