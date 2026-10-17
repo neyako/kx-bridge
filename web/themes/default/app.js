@@ -1035,7 +1035,7 @@
     var profName = E.prof ? E.prof.split('\u0001')[1] : 'Default for ' + E.type, prof;
     if (E.profOpen) {
       var b = E.brand.toLowerCase();
-      prof = '<select class="inp" id="se-prof" style="width:100%"><option value="">Default for ' + esc(E.type) + '</option>' +
+      prof = '<label class="fld profsel">OrcaSlicer profile<select class="inp" id="se-prof"><option value="">Default for ' + esc(E.type) + '</option>' +
         (PROFS || []).filter(function (p) {
           return fam(p.type) === fam(E.type) && (p.is_user || p.vendor === 'Generic' || p.vendor.toLowerCase() === b || p.name.toLowerCase().indexOf(b) === 0);
         }).sort(function (x, y) {  // the brand's own first, then Generic, then yours
@@ -1044,7 +1044,7 @@
         }).map(function (p) {
           var v = profKey(p);
           return '<option value="' + esc(v) + '"' + (v === E.prof ? ' selected' : '') + '>' + esc((p.is_user ? 'Mine · ' : '') + p.name) + '</option>';
-        }).join('') + '</select>';
+        }).join('') + '</select></label>';
     } else {
       prof = '<div class="prof"><span class="tx3">OrcaSlicer profile</span><b>' + esc(profName) + '</b>' +
         (E.profAuto && E.prof ? '<span class="tx3">' + (E.profExact ? 'matches the filament' : 'closest profile') + '</span>' : '') + '<button data-sprof>Change</button></div>';
@@ -1057,8 +1057,7 @@
       '<div class="grid2 sef"><label class="fld">Brand<select class="inp" id="se-brand">' + brandOpts + '</select></label>' +
       '<label class="fld">Filament<select class="inp" id="se-fil">' + filOpts + '</select></label></div>' +
       (!E.ready ? '<p class="tx3 sload">Loading filaments…</p>' : colors.length ?
-        '<div class="hd"><h2>Colors</h2><span class="x tx3">' + colors.length + ' official</span></div><div class="sqs">' + sw + '</div>' : '') +
-      '<div class="picked"><b>' + esc(E.cname || 'Custom color') + '</b><span class="tx3">' + esc((f ? E.brand + ' ' + f[0] + ' · ' : '') + E.type + ' · ' + E.hex) + '</span></div>' +
+        '<div class="hd"><h2>Colors</h2><span class="x cn" id="se-cn">' + colorLabel() + '</span></div><div class="sqs">' + sw + '</div>' : '') +
       (E.custom ? '<div class="hexrow"><input class="inp num" id="se-hex" value="' + esc(E.hex) + '" aria-label="Hex color"><input type="color" id="se-pick" value="' +
         esc(E.hex.toLowerCase()) + '" aria-label="Pick any color"></div>' : '<button class="custom" data-scustom>' + ic('plus') + 'Custom color</button>') +
       prof +
@@ -1066,10 +1065,11 @@
       '<div class="foot"><button class="btn" data-feed="1">Feed</button><button class="btn" data-feed="2">Retract</button>' +
       '<button class="btn primary grow" data-sgo' + (E.ready ? '' : ' disabled') + '>Save</button></div>';
   }
+  function colorLabel() { return '<b>' + esc(E.cname || 'Custom') + '</b> ' + esc(E.hex); }
   function slotLive() {  // typing a custom color: update the preview, keep the inputs (and focus) as they are
-    var big = document.querySelector('#se .big'), pk = document.querySelector('#se .picked');
+    var big = document.querySelector('#se .big'), cn = $('se-cn');
     if (big) big.style.background = E.hex;
-    if (pk) pk.innerHTML = '<b>Custom color</b><span class="tx3">' + esc((E.fil ? E.brand + ' ' + E.fil + ' · ' : '') + E.type + ' · ' + E.hex) + '</span>';
+    if (cn) cn.innerHTML = colorLabel();
   }
   function slotSave() {
     var gi = E.gi, c = rgb(E.hex), prof = E.prof, prof0 = E.prof0;
