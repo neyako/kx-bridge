@@ -116,6 +116,18 @@ Impresora → Tipo de conexión **Moonraker** → Host: `http://IP-DEL-PUENTE:71
 > ⚠️ El tipo de conexión debe ser **Moonraker** (no "Bambu" ni "Klipper").
 > Introduce la URL completa incluyendo `http://` y el puerto `:7125` en el campo de host.
 
+Con OrcaSlicer estándar, configura **Printer Agent → Moonraker** (el
+`kobra_x_orcaslicer_preset.zip` incluido ya lo hace) para que **Sincronizar
+filamentos** y el botón de imprimir de la pestaña del dispositivo funcionen con
+el puente.
+
+**Tiempo de impresión con cambios de color:** la impresora cambia el filamento
+por sí misma, así que OrcaSlicer solo sabe cuánto tarda un cambio por
+**Ajustes de impresora → Multimaterial → Tiempo de carga de filamento**. El
+preset usa 126 s por cambio (el valor de Anycubic para la Kobra S1 con ACE). Si
+la estimación sigue sin cuadrar, usa
+`(tiempo real − estimación de Orca) ÷ número de cambios de color`.
+
 ---
 
 ## 📺 Vídeo tutorial

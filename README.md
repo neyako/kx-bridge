@@ -118,6 +118,16 @@ Printer → Connection type **Moonraker** → Host: `http://BRIDGE-IP:7125`
 > ⚠️ Connection type must be **Moonraker** (not "Bambu" or "Klipper").
 > Enter the full URL including `http://` and port `:7125` in the host field.
 
+With stock OrcaSlicer, set **Printer Agent → Moonraker** (the bundled
+`kobra_x_orcaslicer_preset.zip` already does) to get **Sync filaments** from
+the printer and the device tab's print button; both work against the bridge.
+
+**Print time with color changes:** the printer swaps filament itself, so
+OrcaSlicer only knows how long a swap takes from **Printer settings →
+Multimaterial → Filament load time**. The bundled preset uses 126 s per swap
+(Anycubic's own value for the ACE-based Kobra S1). If your estimates are still
+off, set it to `(real print time − Orca's estimate) ÷ number of color changes`.
+
 ---
 
 ## 📺 Video Tutorial

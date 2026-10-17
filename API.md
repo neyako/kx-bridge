@@ -50,7 +50,7 @@ All responses follow Moonraker's `{"result": {...}}` envelope unless noted.
 | GET | `/server/files/list` | List gcode files | Only returns the single currently-tracked file (if any) |
 | GET | `/server/files/metadata?filename=...` | File metadata (layers, est. time, etc.) | Shared logic with WS `server.files.metadata`; falls back to GCode store / buried-report cache |
 | POST | `/server/files/upload` | Upload a gcode file (multipart) | Same handler as `/api/files/local` |
-| POST | `/printer/print/start?filename=...` | Start a print | Body may include `filament_assignments`, `excluded_objects`, `auto_leveling` |
+| POST | `/printer/print/start?filename=...` | Start a print | Body may include `filament_assignments`, `excluded_objects`, `auto_leveling`. URL, md5 and size come from the named file's GCode-store record |
 | POST | `/printer/print/pause` | Pause current print | |
 | POST | `/printer/print/resume` | Resume current print | |
 | POST | `/printer/print/cancel` | Cancel current print | |
@@ -58,8 +58,8 @@ All responses follow Moonraker's `{"result": {...}}` envelope unless noted.
 | GET | `/machine/update/status` | Update-manager stub | Always `busy: false`, empty `version_info` |
 | GET | `/server/history/list?limit=` | Print job history | Backed by the bridge's own GCodeStore/job DB |
 | GET | `/server/webcams/list` | Webcam descriptor | Rewrites `localhost`/`127.0.0.1` Host header to the bridge's LAN IP so remote Obico/Mainsail instances get a reachable URL |
-| POST | `/printer/gcode/script` | Execute a (very limited) gcode command | See `_exec_gcode_script`; not a general gcode interpreter |
-| GET | `/server/database/item?namespace=&key=` | Moonraker "database" KV read | Real payload only for `lane_data` (AMS/filament sync for OrcaSlicer); stub/empty responses for `AFC`, `afc-install`, `happy_hare`, `mainsail`; in-memory KV for `obico` |
+| POST | `/printer/gcode/script` | Execute a (very limited) gcode command | PAUSE/RESUME/CANCEL_PRINT, M104/M140/SET_HEATER_TEMPERATURE, and `SDCARD_PRINT_FILE FILENAME=<file>` (prints a GCode-store file; this is how OrcaSlicer's Moonraker agent starts prints; unknown file → 400). Not a general gcode interpreter |
+| GET | `/server/database/item?namespace=&key=` | Moonraker "database" KV read | Real payload only for `lane_data` (filament sync for OrcaSlicer): `laneN` objects `{lane: "<0-based tool>", color: "#RRGGBB", material, nozzle_temp, name, vendor_name, spool_id}` for stock OrcaSlicer, plus a Bambu-style `ams` block for the OrcaSlicer-KX build; stub/empty responses for `AFC`, `afc-install`, `happy_hare`, `mainsail`; in-memory KV for `obico` |
 | POST | `/server/database/item` | Moonraker "database" KV write | In-memory only (not persisted across restarts); used by `moonraker-obico` for its own settings |
 | GET | `/server/database/list` | List KV namespaces | Static: `["lane_data", "mainsail", "obico"]` |
 
@@ -83,7 +83,7 @@ periodic `notify_status_update` notifications. Supported `method` values:
 | `printer.objects.list` | Same as HTTP equivalent |
 | `printer.objects.query` / `printer.objects.get` | Object status by requested keys |
 | `printer.objects.subscribe` | Returns a status snapshot (no real push subscription semantics — status pushes happen automatically via `notify_status_update`) |
-| `printer.print.start` | `params.filename` |
+| `printer.print.start` | `params.filename`; same print path as `SDCARD_PRINT_FILE` (GCode-store file, used-paint slot mapping) |
 | `printer.print.pause` / `.resume` / `.cancel` | |
 | `machine.system_info` | Minimal stub |
 | `server.files.list` | Always returns `[]` over WS (unlike the HTTP version) |

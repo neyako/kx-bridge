@@ -115,6 +115,17 @@ Drucker → Verbindungstyp **Moonraker** → Host: `http://BRIDGE-IP:7125`
 > ⚠️ Verbindungstyp muss **Moonraker** sein (nicht „Bambu" oder „Klipper").
 > Vollständige URL inkl. `http://` und Port `:7125` im Host-Feld eintragen.
 
+Mit dem normalen OrcaSlicer **Printer Agent → Moonraker** einstellen (das
+mitgelieferte `kobra_x_orcaslicer_preset.zip` macht das schon), dann
+funktionieren **Filamente synchronisieren** und der Drucken-Button im
+Geräte-Tab mit der Bridge.
+
+**Druckzeit bei Farbwechseln:** Der Drucker wechselt das Filament selbst, daher
+kennt OrcaSlicer die Dauer nur aus **Druckereinstellungen → Multimaterial →
+Filament-Ladezeit**. Das Preset nutzt 126 s pro Wechsel (Anycubics eigener Wert
+für den Kobra S1 mit ACE). Stimmt die Schätzung trotzdem nicht, setze
+`(echte Druckzeit − Orca-Schätzung) ÷ Anzahl Farbwechsel`.
+
 ---
 
 ## 📺 Video-Tutorial

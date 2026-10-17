@@ -57,6 +57,11 @@ PREPARATION_STATES = (
     "extfilbox_filament_feeding", "hotbed_cooling_off",
 )
 
+# Nozzle temperature hint per material family for slicer filament sync
+# (Happy Hare gate_temperature, Moonraker lane_data nozzle_temp).
+DEFAULT_NOZZLE_TEMP = {"PLA": 210, "PETG": 230, "ABS": 240, "ASA": 250,
+                       "TPU": 220, "PA": 260, "PC": 270, "HIPS": 220}
+
 MOONRAKER_VERSION = "v0.9.3-1"
 KLIPPER_VERSION   = "v0.12.0-1"
 

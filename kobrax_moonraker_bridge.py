@@ -109,7 +109,7 @@ from bridge_logging import (
 
 from bridge_constants import (
     KOBRA_TO_KLIPPER_STATE, MOONRAKER_VERSION, KLIPPER_VERSION,
-    DEFAULT_KXGAUGE_MAPPING,
+    DEFAULT_KXGAUGE_MAPPING, DEFAULT_NOZZLE_TEMP,
 )
 
 
@@ -431,8 +431,6 @@ class KobraXBridge(MqttCallbacksMixin, AmsFilamentMixin,
       if not slots:
         return {}
 
-      _TEMP = {"PLA": 210, "PETG": 230, "ABS": 240, "ASA": 250,
-           "TPU": 220, "PA": 260, "PC": 270, "HIPS": 220}
       num_gates = len(slots)
       gate_status, gate_material, gate_color, gate_temperature, gate_color_rgb = [], [], [], [], []
       gate_filament_name = []
@@ -447,7 +445,7 @@ class KobraXBridge(MqttCallbacksMixin, AmsFilamentMixin,
         # Leerer Gate: leerer String + RGB [0,0,0].
         gate_color.append("{:02X}{:02X}{:02X}".format(*c[:3]) if occupied else "")
         gate_color_rgb.append([round(c[0]/255, 3), round(c[1]/255, 3), round(c[2]/255, 3)] if occupied else [0.0, 0.0, 0.0])
-        gate_temperature.append(_TEMP.get(material, 210) if occupied else 0)
+        gate_temperature.append(DEFAULT_NOZZLE_TEMP.get(material, 210) if occupied else 0)
         # gate_filament_name from user override or material default for the
         # HH-Pfad in OrcaSlicer (fetch_hh_filament_info). Wenn Orca den
         # HH path (MMU detection), PR #13719 evaluates this field as a
@@ -811,13 +809,8 @@ class KobraXBridge(MqttCallbacksMixin, AmsFilamentMixin,
                     filtered = all_objs
                 result = {"status": filtered, "eventtime": time.time()}
             elif method == "printer.print.start":
-                filename = params.get("filename", self._last_uploaded_file)
-                loop = asyncio.get_event_loop()
-                resp = await loop.run_in_executor(
-                    None, lambda: self.client.publish("print", "start",
-                        {"filename": filename, "use_ams": False}, timeout=15.0)
-                )
-                result = "ok" if resp else "timeout"
+                self._print_stored_file(params.get("filename") or self._last_uploaded_file)
+                result = "ok"
             elif method == "printer.print.pause":
                 loop = asyncio.get_event_loop()
                 await loop.run_in_executor(None, self.client.pause_print)
@@ -836,7 +829,7 @@ class KobraXBridge(MqttCallbacksMixin, AmsFilamentMixin,
                 result = []
             # ── moonraker-obico passthru-Targets ──
             elif method == "printer.gcode.script":
-                script = (params.get("script") or "").strip().upper() if isinstance(params, dict) else ""
+                script = (params.get("script") or "").strip() if isinstance(params, dict) else ""
                 result = await self._exec_gcode_script(script)
             elif method in ("server.connection.identify",):
                 # Obico identifies itself on connect. Connection ID doesn't matter.

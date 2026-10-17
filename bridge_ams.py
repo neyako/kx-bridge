@@ -18,6 +18,8 @@ import time
 import logging
 import threading
 
+from bridge_constants import DEFAULT_NOZZLE_TEMP
+
 log = logging.getLogger("bridge")
 
 
@@ -767,6 +769,32 @@ class AmsFilamentMixin:
 
         return {}
 
+    def _build_moonraker_lanes(self) -> dict:
+        """lane_data in the Moonraker layout stock OrcaSlicer reads
+        (MoonrakerPrinterAgent::fetch_moonraker_filament_data):
+        {"lane1": {"lane": "0", "color": "#RRGGBB", "material": "PLA", ...}}.
+        "lane" is the 0-based tool number, so every physical slot keeps its
+        key; an empty slot has no material and shows as an empty tray."""
+        spools = self._spoolman_plugin.slot_spools if self._spoolman_plugin else {}
+        lanes = {}
+        for i, slot in enumerate(self._ams_slots):
+            gi = int(slot.get("global_index", i))
+            lane = {"lane": str(gi), "color": "", "material": "", "spool_id": None}
+            if slot.get("status") == 5:
+                material = self._normalize_material(slot.get("type") or "PLA")
+                r, g, b = (list(slot.get("color") or []) + [255, 255, 255])[:3]
+                profile = self._effective_slot_profile(gi, material)
+                lane.update(
+                    color=f"#{int(r):02X}{int(g):02X}{int(b):02X}",
+                    material=material,
+                    nozzle_temp=DEFAULT_NOZZLE_TEMP.get(material, 210),
+                    name=profile.get("name") or self._default_filament_name(material),
+                    vendor_name=profile.get("vendor", ""),
+                    spool_id=spools.get(gi),
+                )
+            lanes[f"lane{gi + 1}"] = lane
+        return lanes
+
     def _build_lane_data(self) -> dict:
       """Builds BBL AMS JSON for OrcaSlicer DevFilaSystemParser::ParseV1_0.
 
@@ -775,10 +803,12 @@ class AmsFilamentMixin:
       filtered out/compacted - otherwise colors shift to wrong positions
       (e.g. slot 1=yellow, 2=empty, 3=red -> red must not land on position 2).
       """
-      slots = self._ams_slots
-      total = len(slots)
-      if total == 0:
+      # keyed by global_index: with a second ACE (or a removed one) the slot
+      # list is not 0..N-1, and list positions would shift trays between units
+      slots = {int(s.get("global_index", i)): s for i, s in enumerate(self._ams_slots)}
+      if not slots:
         return {"ams": [], "ams_exist_bits": "0", "tray_exist_bits": "0"}
+      total = max(slots) + 1
 
       ams_count = (total + 3) // 4
       ams_exist_bits = 0
@@ -791,7 +821,7 @@ class AmsFilamentMixin:
         max_slot = min(3, total - ams_id * 4 - 1)
         for slot_id in range(max_slot + 1):
           slot_index = ams_id * 4 + slot_id
-          slot = slots[slot_index] if slot_index < total else {}
+          slot = slots.get(slot_index, {})
           occupied = slot.get("status") == 5
 
           if occupied:

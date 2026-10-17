@@ -906,7 +906,8 @@ class EndpointsMixin:
         self._last_uploaded_file = remote_filename
         log.info(f"Upload: {remote_filename} ({file_size} bytes) md5={file_md5} -> store + printer")
         used = sum(1 for f in (gcode_filaments or []) if f.get("is_used"))
-        self._emit_event("upload", f"Uploaded {file_size / 1048576:.1f} MB", remote_filename,
+        size_txt = f"{file_size / 1048576:.1f} MB" if file_size >= 1048576 else f"{max(1, file_size // 1024)} KB"
+        self._emit_event("upload", f"Uploaded {size_txt}", remote_filename,
                          file=remote_filename, colors_used=used,
                          colors_total=len(gcode_filaments or []))
 
@@ -1065,6 +1066,37 @@ class EndpointsMixin:
             self._pending_preprint_skip = []
             self._pending_preprint_skip_deadline = 0.0
 
+    def _stored_print_info(self, filename: str):
+        """(serve url, md5, size, gcode_filaments) of a file in the bridge's
+        GCode store, or None. Store ids are the content md5."""
+        gf = self._store.get_file_by_name(filename)
+        if not gf:
+            return None
+        try:
+            filaments = json.loads(gf.get("gcode_filaments") or "null")
+        except ValueError:
+            filaments = None
+        host = getattr(self, "_local_ip", None) or "127.0.0.1"
+        url = f"http://{host}:{self._args.port}/serve/{quote(os.path.basename(gf['path']))}"
+        return url, gf["id"], int(gf.get("size_bytes") or 0), filaments
+
+    def _print_stored_file(self, filename: str):
+        """Start a print of a file uploaded to the bridge, the way Klipper's
+        SDCARD_PRINT_FILE / Moonraker's printer.print.start would. OrcaSlicer's
+        Moonraker agent prints by uploading with print=false, then sending
+        SDCARD_PRINT_FILE. Raises ValueError for a file the bridge does not know.
+
+        Fire-and-forget like the upload print path: print/start waits up to
+        15 s for the printer, longer than OrcaSlicer's 10 s request timeout."""
+        info = self._stored_print_info(filename)
+        if info is None:
+            raise ValueError(f"File not found: {filename}")
+        url, md5, size, filaments = info
+        self._reset_skip_state()
+        log.info(f"Print requested by slicer: {filename}")
+        asyncio.get_event_loop().run_in_executor(
+            None, lambda: self._start_print(filename, url, md5, size, gcode_filaments=filaments))
+
     def _start_print(self, filename: str, url: str = "", md5: str = "", filesize: int = 0,
                      gcode_filaments: list | None = None):
         self._state["file_ready"] = ""
@@ -1082,6 +1114,7 @@ class EndpointsMixin:
             log.info(f"Print start confirmed: state={result.get('state')}")
         else:
             log.warning("Print start: no response from printer")
+            self._emit_event("fail", "Printer did not answer the print start", filename, file=filename)
 
     def _theme_index_path(self, theme: str | None = None) -> str:
         return os.path.join(_WEB_BASE, "web", "themes", theme or self._ui_theme, "index.html")
@@ -1128,9 +1161,14 @@ class EndpointsMixin:
             excluded_objects = []
 
         auto_leveling = int(body.get("auto_leveling", getattr(self._args, "auto_leveling", 1)))
-        url = self._state.get("last_upload_url", "")
-        filesize = self._state.get("last_upload_size", 0)
-        md5 = self._state.get("last_upload_md5", "")
+        info = self._stored_print_info(filename)
+        if info:
+            url, md5, filesize, gcode_filaments = info
+        else:  # not in the GCode store: only the last upload's metadata is known
+            url = self._state.get("last_upload_url", "")
+            filesize = self._state.get("last_upload_size", 0)
+            md5 = self._state.get("last_upload_md5", "")
+            gcode_filaments = None
 
         if filament_assignments is not None:
             # Explicit slot assignment from the filament dialog
@@ -1142,17 +1180,6 @@ class EndpointsMixin:
                 if not ams_box_mapping:
                     return web.json_response({"error": "no usable filament assignments for current filament mode"}, status=400)
         else:
-            # Dashboard reprint: load gcode_filaments from DB so the used_paint_indices
-            # filter applies and empty/shifted slots are not mapped incorrectly.
-            gcode_filaments = None
-            try:
-                db_file = self._store.get_file_by_name(filename)
-                if db_file and db_file.get("gcode_filaments"):
-                    gcode_filaments = json.loads(db_file["gcode_filaments"])
-            except Exception as e:
-                log.warning(f"Could not load cached gcode_filaments for {filename}: {e} "
-                            "- slot mapping falls back to all occupied slots")
-
             # Set the pre-print skip before _start_print is called
             self._reset_skip_state(excluded_objects)
 
@@ -1878,14 +1905,18 @@ class EndpointsMixin:
 
         if namespace == "lane_data":
             await asyncio.get_event_loop().run_in_executor(None, self._get_ams_slots_fresh)
-            lanes = self._build_lane_data()
-            log.info(f"AMS-Sync: {len(lanes)} Lanes an OrcaSlicer")
+            # Both layouts in one value: stock OrcaSlicer iterates the
+            # "laneN" objects and skips the rest; the OrcaSlicer-KX build
+            # reads the Bambu-style "ams" block.
+            lanes = self._build_moonraker_lanes()
+            value = {**self._build_lane_data(), **lanes}
+            log.info(f"AMS-Sync: {len(lanes)} lanes to OrcaSlicer")
             self._orca_sync_at = time.time()
             return web.json_response({
                 "result": {
                     "namespace": "lane_data",
                     "key":       key or "lanes",
-                    "value":     lanes,
+                    "value":     value,
                 }
             })
 
@@ -2558,12 +2589,21 @@ class EndpointsMixin:
         - M140 S<temp>                         → Bett-Temperatur
         - SET_HEATER_TEMPERATURE HEATER=extruder TARGET=200   (Klipper)
         - SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=60  (Klipper)
+        - SDCARD_PRINT_FILE FILENAME=<file>     → print a file from the GCode store
+                                                  (raises ValueError if unknown)
         Unknown scripts are acknowledged with 'ok' (Obico e.g. sends G28
         for homing, which the bridge silently ignores)."""
         if not script:
             return "ok"
         s = script.strip().upper()
         loop = asyncio.get_event_loop()
+        if s.startswith("SDCARD_PRINT_FILE"):
+            m = re.search(r"FILENAME=(.+)$", script.strip(), re.IGNORECASE)
+            name = m.group(1).strip().strip("\"'") if m else ""
+            if not name:
+                raise ValueError("SDCARD_PRINT_FILE needs FILENAME=")
+            self._print_stored_file(name)
+            return "ok"
 
         def _parse_marlin_temp(line: str) -> int | None:
             """Extract the temperature value from 'M104 S200' or 'M140 S60'."""
@@ -2667,5 +2707,8 @@ class EndpointsMixin:
                 pass
         if not script:
             script = request.rel_url.query.get("script", "")
-        result = await self._exec_gcode_script(script)
+        try:
+            result = await self._exec_gcode_script(script)
+        except ValueError as e:
+            return web.json_response({"error": {"code": 400, "message": str(e)}}, status=400)
         return web.json_response({"result": result})
