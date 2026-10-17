@@ -742,6 +742,7 @@ class KobraXBridge(MqttCallbacksMixin, AmsFilamentMixin,
         ws = web.WebSocketResponse(heartbeat=30)
         await ws.prepare(request)
         ws._loop = asyncio.get_event_loop()
+        ws._host = request.host  # the printer downloads print files from the address the client used
         self.ws_clients.add(ws)
         log.info(f"WS client connected ({len(self.ws_clients)} total)")
 
@@ -823,7 +824,7 @@ class KobraXBridge(MqttCallbacksMixin, AmsFilamentMixin,
                     filtered = all_objs
                 result = {"status": filtered, "eventtime": time.time()}
             elif method == "printer.print.start":
-                self._print_stored_file(params.get("filename") or self._last_uploaded_file)
+                self._print_stored_file(params.get("filename") or self._last_uploaded_file, getattr(ws, "_host", None))
                 result = "ok"
             elif method == "printer.print.pause":
                 loop = asyncio.get_event_loop()
@@ -844,7 +845,7 @@ class KobraXBridge(MqttCallbacksMixin, AmsFilamentMixin,
             # ── moonraker-obico passthru-Targets ──
             elif method == "printer.gcode.script":
                 script = (params.get("script") or "").strip() if isinstance(params, dict) else ""
-                result = await self._exec_gcode_script(script)
+                result = await self._exec_gcode_script(script, getattr(ws, "_host", None))
             elif method in ("server.connection.identify",):
                 # Obico identifies itself on connect. Connection ID doesn't matter.
                 result = {"connection_id": 1}

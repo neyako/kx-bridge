@@ -876,8 +876,7 @@ class EndpointsMixin:
         filename = gcode_file["filename"]
         file_path = gcode_file["path"]
 
-        # Serve the file via the internal serve endpoint
-        url = f"http://localhost:{self._args.port}/serve/{os.path.basename(file_path)}"
+        url = self._serve_url(file_path, request.host)
 
         payload = self._build_print_payload(
             filename, url, "", gcode_file.get("size_bytes", 0),
@@ -1154,7 +1153,16 @@ class EndpointsMixin:
             self._pending_preprint_skip = []
             self._pending_preprint_skip_deadline = 0.0
 
-    def _stored_print_info(self, filename: str):
+    def _serve_url(self, path: str, host: str | None = None) -> str:
+        """URL the printer downloads a stored file from; it has to be an address
+        the printer can reach. BRIDGE_HOST_IP if set, else the host the request
+        came in on (in Docker the bridge's own detected IP is the container's,
+        e.g. 172.x), else the detected LAN IP."""
+        if not host or (getattr(env_loader, "BRIDGE_HOST_IP", "") or "").strip():
+            host = f"{getattr(self, '_local_ip', None) or '127.0.0.1'}:{self._args.port}"
+        return f"http://{host}/serve/{quote(os.path.basename(path))}"
+
+    def _stored_print_info(self, filename: str, host: str | None = None):
         """(serve url, md5, size, gcode_filaments) of a file in the bridge's
         GCode store, or None. Store ids are the content md5."""
         gf = self._store.get_file_by_name(filename)
@@ -1164,11 +1172,9 @@ class EndpointsMixin:
             filaments = json.loads(gf.get("gcode_filaments") or "null")
         except ValueError:
             filaments = None
-        host = getattr(self, "_local_ip", None) or "127.0.0.1"
-        url = f"http://{host}:{self._args.port}/serve/{quote(os.path.basename(gf['path']))}"
-        return url, gf["id"], int(gf.get("size_bytes") or 0), filaments
+        return self._serve_url(gf["path"], host), gf["id"], int(gf.get("size_bytes") or 0), filaments
 
-    def _print_stored_file(self, filename: str):
+    def _print_stored_file(self, filename: str, host: str | None = None):
         """Start a print of a file uploaded to the bridge, the way Klipper's
         SDCARD_PRINT_FILE / Moonraker's printer.print.start would. OrcaSlicer's
         Moonraker agent prints by uploading with print=false, then sending
@@ -1176,7 +1182,7 @@ class EndpointsMixin:
 
         Fire-and-forget like the upload print path: print/start waits up to
         15 s for the printer, longer than OrcaSlicer's 10 s request timeout."""
-        info = self._stored_print_info(filename)
+        info = self._stored_print_info(filename, host)
         if info is None:
             raise ValueError(f"File not found: {filename}")
         url, md5, size, filaments = info
@@ -1249,7 +1255,7 @@ class EndpointsMixin:
             excluded_objects = []
 
         auto_leveling = int(body.get("auto_leveling", getattr(self._args, "auto_leveling", 1)))
-        info = self._stored_print_info(filename)
+        info = self._stored_print_info(filename, request.host)
         if info:
             url, md5, filesize, gcode_filaments = info
         else:  # not in the GCode store: only the last upload's metadata is known
@@ -2693,7 +2699,7 @@ class EndpointsMixin:
     # Klipper G-code script emulation for moonraker-obico
     # -------------------------------------------------------------------------
 
-    async def _exec_gcode_script(self, script: str) -> str:
+    async def _exec_gcode_script(self, script: str, host: str | None = None) -> str:
         """Maps a Klipper or Marlin G-code line to an MQTT command
         for the Kobra X. Supports:
         - PAUSE / M25, RESUME / M24, CANCEL_PRINT / M0/M1/M524/ABORT
@@ -2714,7 +2720,7 @@ class EndpointsMixin:
             name = m.group(1).strip().strip("\"'") if m else ""
             if not name:
                 raise ValueError("SDCARD_PRINT_FILE needs FILENAME=")
-            self._print_stored_file(name)
+            self._print_stored_file(name, host)
             return "ok"
 
         def _parse_marlin_temp(line: str) -> int | None:
@@ -2820,7 +2826,7 @@ class EndpointsMixin:
         if not script:
             script = request.rel_url.query.get("script", "")
         try:
-            result = await self._exec_gcode_script(script)
+            result = await self._exec_gcode_script(script, request.host)
         except ValueError as e:
             return web.json_response({"error": {"code": 400, "message": str(e)}}, status=400)
         return web.json_response({"result": result})

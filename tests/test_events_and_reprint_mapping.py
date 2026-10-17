@@ -51,6 +51,9 @@ async def test_reprint_maps_only_used_paints(client):
     assert resp.status == 200
 
     payload = bridge.client.publish.call_args_list[-1].args[2]
+    # the printer downloads from the address the request came in on, not
+    # localhost or (in Docker) the container's own IP
+    assert payload["url"] == f"http://{c.server.host}:{c.server.port}/serve/dragon.gcode"
     mapping = payload["ams_settings"]["ams_box_mapping"]
     # unused slots 1 and 3 are never referenced; slot 1's position is a placeholder
     assert {e["ams_index"] for e in mapping} == {0, 2}
