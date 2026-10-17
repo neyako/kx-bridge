@@ -1176,6 +1176,8 @@ def _build_per_printer_args(base_args, p: dict):
     a.power_off_url    = p.get("power_off_url")    or getattr(base_args, "power_off_url", "")    or ""
     a.power_status_url = p.get("power_status_url") or getattr(base_args, "power_status_url", "") or ""
     a.power_status_inverted = int(p.get("power_status_inverted") or getattr(base_args, "power_status_inverted", 0) or 0)
+    for k in ("power_ha_url", "power_ha_token", "power_ha_entity"):
+        setattr(a, k, p.get(k) or getattr(base_args, k, "") or "")
     # Plugin settings (spoolman_*, kxgauge_*, ...) are NOT copied here - they
     # never touch argparse. PluginRegistry.discover() takes the raw [printer_N]
     # dict directly and matches its keys against each plugin's declared
@@ -1389,6 +1391,12 @@ def main():
                         help="HTTP GET URL returning the smart plug's current on/off state")
     parser.add_argument("--power-status-inverted", type=int, default=env_loader.POWER_STATUS_INVERTED,
                         help="Show the power switch's current state instead of the toggle action")
+    parser.add_argument("--power-ha-url",    default=getattr(env_loader, "POWER_HA_URL", ""),
+                        help="Home Assistant URL for the printer's smart plug, e.g. http://homeassistant.local:8123")
+    parser.add_argument("--power-ha-token",  default=getattr(env_loader, "POWER_HA_TOKEN", ""),
+                        help="Home Assistant long-lived access token")
+    parser.add_argument("--power-ha-entity", default=getattr(env_loader, "POWER_HA_ENTITY", ""),
+                        help="Home Assistant entity of the plug, e.g. switch.kobra_x")
     parser.add_argument("--default-ams-slot",default=env_loader.DEFAULT_AMS_SLOT)
     parser.add_argument("--auto-leveling",           type=int, default=env_loader.AUTO_LEVELING)
     parser.add_argument("--vibration-compensation",  type=int, default=env_loader.VIBRATION_COMPENSATION)

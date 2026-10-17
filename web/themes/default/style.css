@@ -298,6 +298,7 @@ select.inp{padding-right:28px;-webkit-appearance:none;appearance:none;background
 .pr b{font-weight:600}
 .pr .r{margin-left:auto;display:flex;gap:6px;align-items:center}
 .pr .form{width:100%;display:flex;flex-direction:column;gap:8px;padding:6px 0 2px}
+.pr .form .sub{font-size:13px;font-weight:600;margin-top:8px}
 .chan2{display:flex;flex-direction:column;gap:10px;padding:12px;background:var(--s2);border-radius:12px}
 .chan2 .t{display:flex;align-items:center;gap:10px}
 .chan2 .t b{font-weight:600}

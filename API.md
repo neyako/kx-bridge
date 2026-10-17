@@ -137,7 +137,8 @@ where noted.
 **`/api/settings` fields** (POST body, all optional — merges into
 existing config.ini): `printer_ip`, `mqtt_port`, `username`, `password`,
 `mode_id`, `device_id`, `power_on_url`, `power_off_url`,
-`power_status_url`, `default_ams_slot`, `auto_leveling`,
+`power_status_url`, `power_ha_url`, `power_ha_token`, `power_ha_entity`,
+`default_ams_slot`, `auto_leveling`,
 `vibration_compensation`, `camera_on_print`, `web_upload_warning`,
 `print_start_dialog`, `poll_interval`, `verbose_http_log`,
 `printer_name`, `spoolman_server`, `spoolman_sync_rate`,
@@ -245,15 +246,19 @@ how key collisions are avoided without one.
 | GET | `/kx/printers` | List all configured printers with online-ish metadata | |
 | POST | `/kx/printers/add` | Add a printer by IP (credentials auto-fetched from the printer) | `{printer_ip, name?}` — triggers a bridge restart |
 | DELETE | `/kx/printers/{pid}` | Remove a printer from config; renumbers remaining `[printer_N]` sections | — triggers a bridge restart |
-| POST | `/kx/printers/{pid}/power` | Toggle an external smart plug (Tasmota-style) for a printer | `{"action": "on"|"off"}` |
+| POST | `/kx/printers/{pid}/power` | Toggle an external smart plug (Home Assistant or plain URLs) for a printer | `{"action": "on"|"off"}` |
 | GET | `/kx/printers/{pid}/power-status` | Query the smart plug's current on/off state | |
 
-**Power switch is not the printer's own power state** — it's a plain
-`GET` fired at a user-configured `power_on_url` / `power_off_url` /
-`power_status_url` (e.g. a Tasmota `cmnd=Power%20on` URL). See
+**Power switch is not the printer's own power state.** With
+`power_ha_url`, `power_ha_token` and `power_ha_entity` set, the bridge
+calls Home Assistant's `homeassistant.turn_on` / `turn_off` service and
+reads `/api/states/{entity}`; otherwise it fires a plain `GET` at the
+configured `power_on_url` / `power_off_url` / `power_status_url` (e.g. a
+Tasmota `cmnd=Power%20on` URL). See
 [MANUAL.md](MANUAL.md#power-switch-feature) for details.
-It only exists for printers where `power_on_url` or `power_off_url` is
-set in config; `/kx/printers` exposes this as `has_power_control`.
+It only exists for printers where Home Assistant or `power_on_url` /
+`power_off_url` is set in config; `/kx/printers` exposes this as
+`has_power_control`.
 
 ### Misc
 

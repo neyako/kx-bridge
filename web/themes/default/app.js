@@ -422,6 +422,11 @@
     lt.className = 'tog' + (S.light_on ? ' on' : '');
     lt.setAttribute('aria-checked', S.light_on ? 'true' : 'false');
     $('cam-light').className = 'ib' + (S.light_on ? ' on' : '');
+    var me = currentPrinter() || printers[0], ps = me ? power[me.id] : null;
+    show('c-power-row', !!(me && me.has_power_control));
+    setText('c-power-v', ps === 'on' ? 'On' : ps === 'off' ? 'Off' : '');
+    $('c-power').className = 'tog' + (ps === 'on' ? ' on' : '');
+    $('c-power').setAttribute('aria-checked', ps === 'on' ? 'true' : 'false');
     $('move').className = 'move' + (active ? ' locked' : '');
     show('move-lock', active);
   }
@@ -441,7 +446,7 @@
       printers.forEach(function (p) {
         if (!p.has_power_control) return;
         api((p.bridge_url || '') + '/kx/printers/' + encodeURIComponent(p.id) + '/power-status')
-          .then(function (r) { power[p.id] = r.state; renderMenu(); }).catch(function () { power[p.id] = 'unknown'; });
+          .then(function (r) { power[p.id] = r.state; renderControl(isActive()); }).catch(function () { power[p.id] = 'unknown'; });
       });
       renderMenu(); render();
       if (view === 'settings') renderPrinters();
@@ -472,12 +477,6 @@
       h += '<a href="' + esc((p.bridge_url || '') + '/') + '"><span class="dot ' + si.c + '"></span>' + esc(p.name) +
         '<small>' + esc(p.printer_ip) + '</small></a>';
     });
-    var me = cur || printers[0];
-    if (me && me.has_power_control) {
-      var ps = power[me.id] || 'unknown';
-      if (ps !== 'on') h += '<button data-power="on">' + ic('power') + 'Turn printer on</button>';
-      if (ps !== 'off') h += '<button data-power="off">' + ic('power') + 'Turn printer off</button>';
-    }
     h += '<a href="#settings/printers">' + ic('printer') + 'Add or edit printers</a>';
     setHtml('psw-menu', h);
   }
@@ -1078,8 +1077,13 @@
       return '<label class="fld">' + label + '<input class="inp" data-skey="' + key + '" value="' + esc(sv(key) || '') + '"' + (ph ? ' placeholder="' + ph + '"' : '') + '></label>';
     }
     return '<div class="form"><div class="grid2">' + f('printer_name', 'Name') + f('printer_ip', 'IP address') + '</div>' +
-      f('power_on_url', 'Smart plug: power-on URL', 'http://plug/cm?cmnd=Power%20on') + f('power_off_url', 'Smart plug: power-off URL') +
-      f('power_status_url', 'Smart plug: status URL') +
+      '<b class="sub">Smart plug in Home Assistant</b><div class="grid2">' + f('power_ha_url', 'Home Assistant URL', 'http://homeassistant.local:8123') +
+      f('power_ha_entity', 'Plug entity', 'switch.kobra_x') + '</div>' +
+      '<label class="fld">Long-lived access token<input class="inp" type="password" data-skey="power_ha_token" value="' + esc(sv('power_ha_token') || '') +
+      '" placeholder="Profile → Security → Long-lived access tokens"></label>' +
+      '<b class="sub">Or a plug with plain URLs (Tasmota, Shelly)</b>' +
+      f('power_on_url', 'Power-on URL', 'http://plug/cm?cmnd=Power%20on') + f('power_off_url', 'Power-off URL') +
+      f('power_status_url', 'Status URL') +
       '<div class="rows"><div><span class="l">Show the plug\'s current state instead of the action</span><button class="tog' +
       (+sv('power_status_inverted') ? ' on' : '') + '" data-key="power_status_inverted" role="switch"></button></div></div></div>';
   }
@@ -1344,12 +1348,12 @@
       var on = !(S.ace_auto_feed || {})[aceId()];
       return act('/api/ace/auto_feed', {ace_id: aceId(), on: on}, on ? 'Auto refill on' : 'Auto refill off');
     }
-    if ((a = t.getAttribute('data-power'))) {
-      var me = currentPrinter() || printers[0];
-      if (a === 'off' && !confirm('Turn the printer off? Make sure no print is running.')) return;
-      closeMenus();
-      return api((me.bridge_url || '') + '/kx/printers/' + encodeURIComponent(me.id) + '/power', {action: a}).then(function () {
-        power[me.id] = a; renderMenu(); toast('Printer turning ' + a);
+    if (id === 'c-power') {
+      var me = currentPrinter() || printers[0], pa = power[me.id] === 'on' ? 'off' : 'on';
+      if (pa === 'off' && !confirm(isActive() ? 'A print is running. Cut the printer\'s power anyway? The print will be lost.' :
+          'Turn the printer off?')) return;
+      return api((me.bridge_url || '') + '/kx/printers/' + encodeURIComponent(me.id) + '/power', {action: pa}).then(function () {
+        power[me.id] = pa; renderControl(isActive()); toast('Printer turning ' + pa);
       }).catch(fail);
     }
     if (id === 'cam-stop') { cam.wanted = false; camDrop(); return act('/api/camera/stop'); }

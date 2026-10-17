@@ -70,6 +70,16 @@ _KX_UI_LIB_TYPES: dict[str, str] = {
 }
 
 
+def _ha_power(args):
+    """(base_url, token, entity) when the printer's plug is a Home Assistant
+    entity, else None. Home Assistant needs a token and a service call, which
+    the plain power_on_url/power_off_url GETs can't do."""
+    url = (getattr(args, "power_ha_url", "") or "").strip().rstrip("/")
+    token = (getattr(args, "power_ha_token", "") or "").strip()
+    entity = (getattr(args, "power_ha_entity", "") or "").strip()
+    return (url, token, entity) if url and token and entity else None
+
+
 @functools.lru_cache(maxsize=4)
 def _read_static_bytes(path: str) -> bytes:
     with open(path, "rb") as f:
@@ -703,6 +713,7 @@ class EndpointsMixin:
                 "has_power_control": bool(
                     (getattr(br._args, "power_on_url", "") or "").strip()
                     or (getattr(br._args, "power_off_url", "") or "").strip()
+                    or _ha_power(br._args)
                 ),
                 "power_status_inverted": bool(getattr(br._args, "power_status_inverted", 0)),
             })
@@ -726,6 +737,21 @@ class EndpointsMixin:
         action = str(body.get("action", "")).lower()
         if action not in ("on", "off"):
             return self._json_cors({"error": "action must be 'on' or 'off'"}, status=400)
+        ha = _ha_power(br._args)
+        if ha:
+            base, token, entity = ha
+            # homeassistant.turn_on/off works for switch, light and input_boolean entities
+            try:
+                async with aiohttp.ClientSession() as session:
+                    async with session.post(f"{base}/api/services/homeassistant/turn_{action}",
+                                            json={"entity_id": entity},
+                                            headers={"Authorization": f"Bearer {token}"},
+                                            timeout=aiohttp.ClientTimeout(total=8)) as resp:
+                        if resp.status != 200:
+                            return self._json_cors({"error": f"Home Assistant answered HTTP {resp.status}"}, status=502)
+            except Exception as e:
+                return self._json_cors({"error": f"Home Assistant unreachable: {type(e).__name__}"}, status=502)
+            return self._json_cors({"result": "ok", "status": action})
         url = getattr(br._args, f"power_{action}_url", "") or ""
         if not url:
             return self._json_cors({"error": f"no power_{action}_url configured"}, status=400)
@@ -748,6 +774,21 @@ class EndpointsMixin:
         br = self._all_bridges.get(pid)
         if br is None:
             return self._json_cors({"error": "unknown printer id"}, status=404)
+        ha = _ha_power(br._args)
+        if ha:
+            base, token, entity = ha
+            try:
+                async with aiohttp.ClientSession() as session:
+                    async with session.get(f"{base}/api/states/{entity}",
+                                           headers={"Authorization": f"Bearer {token}"},
+                                           timeout=aiohttp.ClientTimeout(total=5)) as resp:
+                        if resp.status != 200:
+                            return self._json_cors({"error": f"Home Assistant answered HTTP {resp.status}"}, status=502)
+                        data = await resp.json(content_type=None)
+            except Exception as e:
+                return self._json_cors({"error": f"Home Assistant unreachable: {type(e).__name__}"}, status=502)
+            state = str((data or {}).get("state", "")).lower()
+            return self._json_cors({"state": state if state in ("on", "off") else "unknown"})
         url = getattr(br._args, "power_status_url", "") or ""
         if not url:
             return self._json_cors({"error": "no power_status_url configured"}, status=400)
@@ -2049,6 +2090,9 @@ class EndpointsMixin:
             "power_off_url":    getattr(self._args, "power_off_url", "") or "",
             "power_status_url": getattr(self._args, "power_status_url", "") or "",
             "power_status_inverted": getattr(self._args, "power_status_inverted", 0),
+            "power_ha_url":     getattr(self._args, "power_ha_url", "") or "",
+            "power_ha_token":   getattr(self._args, "power_ha_token", "") or "",
+            "power_ha_entity":  getattr(self._args, "power_ha_entity", "") or "",
             "default_ams_slot": getattr(self._args, "default_ams_slot", "auto"),
             "auto_leveling":          getattr(self._args, "auto_leveling", 1),
             "vibration_compensation": getattr(self._args, "vibration_compensation", 0),
@@ -2097,6 +2141,8 @@ class EndpointsMixin:
         cfg.set("connection", "power_off_url",    str(data.get("power_off_url",    getattr(self._args, "power_off_url", "")    or "")).strip())
         cfg.set("connection", "power_status_url", str(data.get("power_status_url", getattr(self._args, "power_status_url", "") or "")).strip())
         cfg.set("connection", "power_status_inverted", str(int(bool(data.get("power_status_inverted", getattr(self._args, "power_status_inverted", 0))))))
+        for k in ("power_ha_url", "power_ha_token", "power_ha_entity"):
+            cfg.set("connection", k, str(data.get(k, getattr(self._args, k, "")) or "").strip())
         cfg.set("print",      "default_ams_slot", str(data.get("default_ams_slot", getattr(self._args, "default_ams_slot", "auto"))))
         cfg.set("print",      "auto_leveling",           str(data.get("auto_leveling",           getattr(self._args, "auto_leveling",           1))))
         cfg.set("print",      "vibration_compensation",  str(int(bool(data.get("vibration_compensation", getattr(self._args, "vibration_compensation", 0))))))

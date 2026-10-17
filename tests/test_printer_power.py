@@ -173,3 +173,58 @@ async def test_settings_roundtrip_persists_power_urls(power_client):
     assert data["power_on_url"] == "http://192.168.1.99/cm?cmnd=Power%20on"
     assert data["power_off_url"] == "http://192.168.1.99/cm?cmnd=Power%20off"
     assert data["power_status_url"] == "http://192.168.1.99/cm?cmnd=Power"
+
+
+# ── Home Assistant plug (token + service call instead of plain GETs) ─────────
+
+@pytest_asyncio.fixture
+async def fake_ha():
+    """A minimal Home Assistant REST API: records service calls, serves one state."""
+    from aiohttp import web
+    calls, state = [], {"state": "off"}
+
+    def _authed(request):
+        return request.headers.get("Authorization") == "Bearer tok"
+
+    async def service(request):
+        if not _authed(request):
+            return web.json_response({}, status=401)
+        calls.append((request.match_info["svc"], await request.json()))
+        state["state"] = "on" if request.match_info["svc"] == "turn_on" else "off"
+        return web.json_response([])
+
+    async def states(request):
+        if not _authed(request):
+            return web.json_response({}, status=401)
+        return web.json_response({"entity_id": request.match_info["entity"], "state": state["state"]})
+
+    app = web.Application()
+    app.router.add_post("/api/services/homeassistant/{svc}", service)
+    app.router.add_get("/api/states/{entity}", states)
+    async with TestServer(app) as server:
+        yield str(server.make_url("")).rstrip("/"), calls
+
+
+@pytest.mark.asyncio
+async def test_home_assistant_plug_turns_on_and_reports_state(fake_ha):
+    base, calls = fake_ha
+    bridge = _make_bridge(power_ha_url=base + "/", power_ha_token="tok", power_ha_entity="switch.kobra_x")
+    async with TestClient(TestServer(build_app(bridge))) as c:
+        assert (await (await c.get("/kx/printers")).json())["result"][0]["has_power_control"] is True
+        assert (await (await c.get("/kx/printers/1/power-status")).json())["state"] == "off"
+
+        resp = await c.post("/kx/printers/1/power", json={"action": "on"})
+        assert resp.status == 200
+        assert calls == [("turn_on", {"entity_id": "switch.kobra_x"})]
+        assert (await (await c.get("/kx/printers/1/power-status")).json())["state"] == "on"
+
+
+@pytest.mark.asyncio
+async def test_home_assistant_rejected_token_is_an_error(fake_ha):
+    base, calls = fake_ha
+    bridge = _make_bridge(power_ha_url=base, power_ha_token="wrong", power_ha_entity="switch.kobra_x")
+    async with TestClient(TestServer(build_app(bridge))) as c:
+        resp = await c.post("/kx/printers/1/power", json={"action": "off"})
+        assert resp.status == 502
+        assert "401" in (await resp.json())["error"]
+        assert calls == []

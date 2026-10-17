@@ -190,13 +190,21 @@ KX-Bridge can manage several printers from one running instance.
 ## Power Switch Feature
 
 The power switch feature lets the bridge turn an external **smart plug**
-on or off, and query its state — it is **not** a connection to the
+on or off, and query its state. It is **not** a connection to the
 printer's own internal power management, since the printer has no
 remotely controllable power state of its own. You need a smart plug
-(commonly a Tasmota-flashed plug) wired between the wall outlet and the
-printer's power supply, reachable over HTTP from the bridge.
+wired between the wall outlet and the printer's power supply.
 
-Configure it under **Settings → Printers → Edit**, with three URLs:
+Configure it under **Settings → Printers → Edit**, one of two ways:
+
+**Home Assistant** (any plug Home Assistant controls):
+
+- **Home Assistant URL** — e.g. `http://homeassistant.local:8123`.
+- **Plug entity** — the plug's entity ID, e.g. `switch.kobra_x`.
+- **Long-lived access token** — create one in Home Assistant under your
+  profile → **Security → Long-lived access tokens**.
+
+**Plain URLs** (Tasmota, Shelly), three URLs the bridge calls with `GET`:
 
 - **Power-On URL** — called to switch the plug on.
 - **Power-Off URL** — called to switch the plug off.
@@ -211,10 +219,12 @@ http://192.168.x.x/cm?cmnd=Power
 ```
 
 replacing `192.168.x.x` with the smart plug's own IP address (not the
-printer's). Once configured, the printer menu (tap the printer name in the
-top bar) offers **Turn printer on** / **Turn printer off**, based on the
-state the status URL reports. Turning it off asks for confirmation, since
-it cuts power to whatever is plugged in, so make sure nothing is printing.
+printer's). When both are filled in, Home Assistant is used.
+
+Once configured, **Control** on the dashboard shows a **Printer power**
+switch with the plug's current state. Turning it off asks for
+confirmation, since it cuts power to whatever is plugged in, so make sure
+nothing is printing.
 
 ---
 
@@ -222,7 +232,7 @@ it cuts power to whatever is plugged in, so make sure nothing is printing.
 
 **Settings** (sliders icon, top right) has these sections:
 
-- **Printers** — add, edit (name, IP, smart plug URLs) and remove printers.
+- **Printers** — add, edit (name, IP, smart plug) and remove printers.
 - **Printing** — open the print dialog for new uploads, single-color
   default slot, auto-leveling, vibration compensation, camera on at print
   start, delete the file from the printer after a successful print, and the
