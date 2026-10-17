@@ -79,3 +79,20 @@ def test_failed_report_is_logged_with_the_triggering_request(caplog):
     with caplog.at_level(logging.WARNING):
         b._on_multicolor_box(FAILED_PAYLOAD)
     assert any("global" in r.message and "6" in r.message for r in caplog.records)
+
+
+def test_set_info_answer_updates_only_the_edited_slot():
+    """The printer answers a slot edit with a setInfo report listing just that
+    slot; the other slots must stay, and the edited one keeps its number."""
+    bridge = _bridge()
+    full = {"action": "getInfo", "state": "success", "data": {"head_tools_model": 1, "multi_color_box": [
+        {"id": -1, "loaded_slot": 0, "slots": [
+            {"index": i, "type": "PLA", "color": c, "status": 5}
+            for i, c in enumerate([[255, 255, 255], [0, 0, 0], [255, 104, 0], [0, 211, 255]])]}]}}
+    bridge._on_multicolor_box(full)
+    bridge._on_multicolor_box({"action": "setInfo", "state": "success", "data": {"multi_color_box": [
+        {"id": -1, "slots": [{"index": 1, "type": "PETG", "color": [9, 9, 9]}]}]}})
+
+    assert [(s["global_index"], s["type"], s["color"]) for s in bridge._ams_slots] == [
+        (0, "PLA", [255, 255, 255]), (1, "PETG", [9, 9, 9]), (2, "PLA", [255, 104, 0]), (3, "PLA", [0, 211, 255])]
+    assert bridge._ams_loaded_slot == 0

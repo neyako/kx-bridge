@@ -113,7 +113,13 @@ class AmsFilamentMixin:
 
     @staticmethod
     def _aggregate_slots(boxes: list, mode: str = "toolhead") -> tuple:
-        """Aggregate multi_color_box list into a flat global slot list."""
+        """Aggregate multi_color_box list into a flat global slot list. A slot's
+        place in its box is its own "index" (the printer's setInfo answer lists
+        only the edited slot), falling back to its position in the list."""
+        def at(s, pos):
+            i = s.get("index")
+            return i if isinstance(i, int) and i >= 0 else pos
+
         toolhead = next((b for b in boxes if b.get("id") == -1), None)
         ace_boxes = sorted(
             [b for b in boxes if b.get("id", -1) >= 0],
@@ -127,7 +133,7 @@ class AmsFilamentMixin:
             if toolhead:
                 for local_idx, s in enumerate(toolhead.get("slots") or []):
                     s = dict(s)
-                    s["global_index"] = local_idx
+                    s["global_index"] = at(s, local_idx)
                     s["box_id"] = -1
                     global_slots.append(s)
                 loaded = toolhead.get("loaded_slot", -1)
@@ -146,7 +152,7 @@ class AmsFilamentMixin:
                 base = ace_id * 4
                 for local_idx, s in enumerate((ace.get("slots") or [])[:4]):
                     s = dict(s)
-                    s["global_index"] = base + local_idx
+                    s["global_index"] = base + at(s, local_idx)
                     s["box_id"] = ace_id
                     global_slots.append(s)
                 ace_loaded = ace.get("loaded_slot", -1)
@@ -158,7 +164,7 @@ class AmsFilamentMixin:
         if toolhead:
             for local_idx, s in enumerate((toolhead.get("slots") or [])[:3]):
                 s = dict(s)
-                s["global_index"] = local_idx
+                s["global_index"] = at(s, local_idx)
                 s["box_id"] = -1
                 global_slots.append(s)
             th_loaded = toolhead.get("loaded_slot", -1)
@@ -170,7 +176,7 @@ class AmsFilamentMixin:
             base = 3 + ace_id * 4
             for local_idx, s in enumerate(ace.get("slots") or []):
                 s = dict(s)
-                s["global_index"] = base + local_idx
+                s["global_index"] = base + at(s, local_idx)
                 s["box_id"] = ace_id
                 global_slots.append(s)
             ace_loaded = ace.get("loaded_slot", -1)
@@ -420,6 +426,15 @@ class AmsFilamentMixin:
         if not boxes:
             return
         self._state["last_ams_set_error"] = False
+        if payload.get("action") == "setInfo" and self._ams_slots:
+            # The printer answers a slot edit with only the edited slot(s);
+            # merge them in instead of replacing the list (and the loaded slot,
+            # mode and dryer state, which one slot can't tell).
+            edited = {s["global_index"]: s for s in self._aggregate_slots(boxes, self._filament_mode)[0]}
+            self._ams_slots = [dict(s, **edited[s.get("global_index")], activity=s.get("activity", ""))
+                               if s.get("global_index") in edited else s for s in self._ams_slots]
+            self._push_status_update()
+            return
         self._head_tools_model = int(data.get("head_tools_model", self._head_tools_model))
         self._filament_mode = self._detect_filament_mode(boxes, self._head_tools_model)
         self._state["filament_mode"] = self._filament_mode
