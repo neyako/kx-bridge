@@ -236,6 +236,7 @@ class KobraXBridge(MqttCallbacksMixin, AmsFilamentMixin,
         self._events: collections.deque = collections.deque(maxlen=100)
         self._event_seq: int = 0
         self._event_state: str = ""     # last kobra_state seen by _note_print_state
+        self._pause_reason: tuple = ("", 0)  # (msg, code) reported while "pausing"
         self._orca_sync_at: float = 0.0  # last OrcaSlicer lane_data fetch (epoch s)
         self._camera_autostarted: bool = False
         self._camera_user_stopped: bool = False  # user manually stopped the camera during a print
@@ -1113,6 +1114,7 @@ def build_app(bridge: KobraXBridge) -> web.Application:
     r.add_get("/kx/printer-files/{filename}/thumbnail", bridge.handle_kx_printer_file_thumbnail)
     r.add_get("/kx/filament/slots",        bridge.handle_kx_filament_slots)
     r.add_get("/kx/filament/profiles",     bridge.handle_kx_filament_profiles)
+    r.add_get("/kx/filament/colors",       bridge.handle_kx_filament_colors)
     r.add_post("/kx/filament/slots/{idx}/profile", bridge.handle_kx_filament_slot_profile)
     r.add_get("/kx/filament/visible_vendors",  bridge.handle_kx_visible_vendors)
     r.add_post("/kx/filament/visible_vendors", bridge.handle_kx_visible_vendors)
@@ -1147,7 +1149,6 @@ def build_app(bridge: KobraXBridge) -> web.Application:
 
     # Root + Printer-Routen (Single-Page, JS liest Pathname)
     r.add_get("/",                           bridge.handle_index)
-    r.add_get("/classic",                    bridge.handle_index_classic)
     r.add_get(r"/printer{num:\d+}",          bridge.handle_index)
     r.add_get("/favicon.ico",               bridge.handle_favicon)
 

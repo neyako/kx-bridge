@@ -15,6 +15,7 @@ config/*.ini
 data/
 
 !data/orca_filaments.json
+!data/filament_colors.json
 .runner-token
 
 # Dev-only Dateien — nicht ins öffentliche Repo

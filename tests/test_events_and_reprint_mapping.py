@@ -19,7 +19,8 @@ async def test_lifecycle_events_newest_first(client):
     _report(bridge, "finished")
     _report(bridge, "preheating")          # new print
     _report(bridge, "printing")            # same lifecycle group, no second start
-    _report(bridge, "paused", msg="Filament runout", code=10203)
+    _report(bridge, "pausing", msg="Filament runout", code=10203)
+    _report(bridge, "paused")              # reason only came with "pausing"
     _report(bridge, "printing")            # resume is not an event
     _report(bridge, "failed", msg="Nozzle temperature abnormal", code=10501)
 

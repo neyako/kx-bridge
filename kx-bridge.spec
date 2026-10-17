@@ -2,7 +2,7 @@
 # Wird relativ zum Repo-Root ausgeführt (`pyinstaller kx-bridge.spec`), wo
 # kobrax_moonraker_bridge.py und web/ flach liegen (Release-Repo-Layout).
 #
-# Bindet das Web-Theme-System (web/themes/<name>/ + web/DOC/) sowie die
+# Bindet das Web-Theme-System (web/themes/<name>/) sowie die
 # gebündelten Plugins (plugins/<id>/) ins Onefile-Binary ein → zur Laufzeit
 # über sys._MEIPASS lesbar (_WEB_BASE in der Bridge).
 from PyInstaller.utils.hooks import collect_all

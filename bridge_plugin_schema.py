@@ -98,6 +98,8 @@ def coerce(field: dict, raw, current=None):
         return v
 
     if ftype == "bool":
+        if raw is None:  # nothing stored yet: the declared default, not "off"
+            return int(bool(fallback))
         # A bare bool(raw) treats any non-empty string as truthy, so a
         # config.ini value of "0" (or "false") - a real value this field
         # will see on every read, not just from a POST body - coerced to

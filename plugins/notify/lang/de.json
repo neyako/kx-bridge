@@ -1,0 +1,17 @@
+{
+  "settings_notify_ntfy_enabled": "ntfy aktivieren",
+  "settings_notify_ntfy_server": "ntfy-Server",
+  "settings_notify_ntfy_topic": "ntfy-Topic",
+  "settings_notify_ntfy_token": "ntfy-Zugriffstoken (optional)",
+  "settings_notify_telegram_enabled": "Telegram aktivieren",
+  "settings_notify_telegram_token": "Telegram-Bot-Token",
+  "settings_notify_telegram_chat": "Telegram-Chat-ID",
+  "settings_notify_webhook_enabled": "Webhook aktivieren",
+  "settings_notify_webhook_url": "Webhook-URL",
+  "settings_notify_on_finish": "Bei Druckende benachrichtigen",
+  "settings_notify_on_fail": "Bei Fehler benachrichtigen",
+  "settings_notify_on_pause": "Bei Pause benachrichtigen",
+  "settings_notify_on_start": "Bei Start benachrichtigen",
+  "settings_notify_on_cancel": "Bei Abbruch benachrichtigen",
+  "settings_notify_on_upload": "Bei Upload benachrichtigen"
+}

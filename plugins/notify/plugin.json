@@ -1,0 +1,14 @@
+{
+  "id": "notify",
+  "api_version": 2,
+  "name": "Notifications",
+  "version": "1.0.0",
+  "author": "KX-Bridge contributors",
+  "description": "Push notifications for print events via ntfy, Telegram or a webhook",
+  "icon": "🔔",
+  "kind": "service",
+  "entry": "plugin:NotifyPlugin",
+  "bundled": true,
+  "license": "GPL-3.0",
+  "homepage": "https://gitea.it-drui.de/viewit/KX-Bridge-Release"
+}

@@ -40,19 +40,19 @@ Feedback willkommen.</sub>
 |---|---|
 | 🖨️ | **Druckersteuerung** — Start, Pause, Resume, Abbruch, Temperaturen, Druckgeschwindigkeit |
 | 📊 | **Live-Status** — Temperatur, Fortschritt, Layer, Restzeit, Kamera-Stream |
-| 🎨 | **AMS / Multicolor** — Slots mit **Profil-Picker pro Slot** (eigene Marke aus OrcaSlicer-Profilen pro Slot zuweisen); Bridge schreibt Material und Farbe ans Drucker-Display zurück |
+| 🎨 | **AMS / Multicolor** — **Profil-Picker pro Slot** und ein **Markenfarben-Katalog** (offizielle Farben von Bambu Lab, ANYCUBIC, Polymaker, Sunlu, ELEGOO u. a.); der Druckdialog ordnet jede Farbe der Datei einem geladenen Slot zu und überspringt Farben, die nie gedruckt werden |
 | 🏷️ | **Custom-RFID-Tag-Matching** — mit Drittanbieter-Tools (z.B. der „ACE RFID"-App) beschriebene Spulen werden automatisch nach Marke + Material gegen deine importierten OrcaSlicer-Profile gematcht, statt auf ein generisches Profil zurückzufallen |
 | 📦 | **Eigene OrcaSlicer-Profile importieren** — ZIP aus `~/.config/OrcaSlicer/user/<id>/filament/` in die Bridge ziehen; tauchen im Slot-Dropdown unter ★ Eigene Profile auf |
 | 🧵 | **Spoolman-Integration** — Spulen einzelnen AMS-Slots zuweisen, Filament-Verbrauch wird automatisch beim Drucken erfasst und synchronisiert |
 | 🔗 | **Multi-ACE-Unterstützung** — mehrere aneinandergekettete ACE-Einheiten, auch bei Druckern ohne Toolhead-Buffer |
 | 📷 | **Obico-Integration (experimentell)** — Time-Lapse und WebRTC-Livestream gegen einen selbst gehosteten [Obico-Server](https://github.com/TheSpaghettiDetective/obico-server) via moonraker-obico |
 | 📐 | **H.264-Direkt-Stream + Z-Höhe** — sparsamer Kamera-Pfad für Obico, aktuelle Z aus der Layer-Höhe abgeleitet (Mm-Progress-Widget); erholt sich automatisch nach einem Drucker-Reboot mit rotiertem Stream-Token, kein manueller Reset nötig |
-| 🗂️ | **GCode-Browser** — zwei Tabs: hochgeladene Dateien (mit Thumbnail, Druckhistorie, Suche & Filter, Mehrfachauswahl + Sammel-Löschen) und Dateien direkt auf dem Drucker-Speicher (mit echten Thumbnails, Mehrfachauswahl + Löschen) |
+| 🗂️ | **Dateien** — hochgeladene Dateien (Vorschau, Druckzeit, genutzte Farben, letztes Ergebnis, Suche) und Dateien auf dem Drucker-Speicher (Vorschau, Löschen) |
 | 🧩 | **Multi-Printer** — mehrere Drucker in **einer** Bridge-Instanz, Umschalten per Dropdown |
 | ➕ | **Drucker hinzufügen per Klick** — nur die IP eingeben, Zugangsdaten werden automatisch importiert |
-| 🖱️ | **Frei anpassbares Dashboard** — Kacheln per Drag & Drop verschieben und in der Größe anpassen, als Preset speichern |
+| 📱 | **Handytaugliche Oberfläche** — ein Bildschirm mit Kamera, Fortschritt, Filament, Steuerung und Verlauf; funktioniert auch im Geräte-Tab von OrcaSlicer (Oberfläche derzeit auf Englisch) |
+| 🔔 | **Benachrichtigungen** — Druck gestartet, pausiert (mit Grund vom Drucker), fertig, fehlgeschlagen oder abgebrochen, im Web-UI und aufs Handy per ntfy, Telegram oder Webhook |
 | 🔁 | **Robuster MQTT-Reconnect** — Bridge überlebt nächtlichen Drucker-Reboot ohne manuellen Neustart |
-| 🌐 | **Mehrsprachiges UI** — DE / EN / ES / FR / IT / 中文, Browser-Sprache automatisch erkannt |
 | 🔄 | **Self-Update** — neue Versionen direkt im Browser installieren |
 | 🧠 | **OrcaSlicer** — volles Moonraker-Protokoll (HTTP + WebSocket); für korrekten Vendor-Match pro Slot den [OrcaSlicer-KX-Build](#-empfohlener-slicer) nutzen |
 
@@ -101,12 +101,12 @@ python bridge/kobrax_moonraker_bridge.py
 
 Web-UI öffnen: **`http://BRIDGE-IP:7125`**
 
-Beim Erststart erscheint der **Drucker-Tab** mit *„+ Drucker hinzufügen"* — einfach die
+Unter **Settings → Printers → Add printer** einfach die
 IP-Adresse des Druckers eingeben, der Rest (Username, Passwort, Device-ID) wird automatisch
 vom Drucker geholt und entschlüsselt. Fertig.
 
-> Mehrere Drucker? Einfach mehrfach *„+ Drucker hinzufügen"* — jeder bekommt seinen eigenen
-> Port (7125, 7126, …) und ist im Header-Dropdown auswählbar.
+> Mehrere Drucker? Genauso hinzufügen: jeder bekommt seinen eigenen
+> Port (7125, 7126, …) und ist im Druckermenü in der Kopfzeile auswählbar.
 
 ### 4. OrcaSlicer verbinden
 
@@ -183,7 +183,7 @@ OrcaSlicer-KX ist ein Build von [OrcaSlicer](https://github.com/SoftFever/OrcaSl
 
 ## 🔧 Zugangsdaten manuell ermitteln
 
-Normalerweise nicht nötig — *„+ Drucker hinzufügen"* macht das automatisch. Falls doch:
+Normalerweise nicht nötig — **Add printer** (Settings → Printers) macht das automatisch. Falls doch:
 
 ```bash
 fetch_credentials --ip 192.168.x.x --write-config
@@ -232,7 +232,7 @@ docker compose pull && docker compose up -d
 <details>
 <summary><b>"Falsche MQTT-Zugangsdaten" beim Start</b></summary>
 
-- Drucker über *„+ Drucker hinzufügen"* erneut hinzufügen, oder
+- Drucker über **Add printer** (Settings → Printers) erneut hinzufügen, oder
   `fetch_credentials --ip <ip> --write-config` ausführen und Bridge neu starten
 - Nur die IP-Adresse eingeben, ohne Port (✗ `192.168.1.102:9883` → ✓ `192.168.1.102`)
 </details>

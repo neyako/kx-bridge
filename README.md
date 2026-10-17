@@ -43,19 +43,19 @@ officially tested or supported. Feedback welcome.</sub>
 |---|---|
 | 🖨️ | **Printer control** — start, pause, resume, cancel, temperatures, print speed |
 | 📊 | **Live status** — temperature, progress, layers, remaining time, camera stream |
-| 🎨 | **AMS / multicolor** — slots with per-slot **profile picker** (assign your own brand from OrcaSlicer profiles per slot); bridge writes material & colour back to the printer display |
+| 🎨 | **AMS / multicolor** — per-slot **profile picker** and a **brand color catalog** (official colors of Bambu Lab, ANYCUBIC, Polymaker, Sunlu, ELEGOO and more); the print dialog matches each color of the file to a loaded slot and skips colors the file never prints |
 | 🏷️ | **Custom RFID tag matching** — spools tagged with third-party tools (e.g. the "ACE RFID" app) auto-match vendor + material against your imported OrcaSlicer profiles instead of falling back to a generic default |
 | 📦 | **Import your own OrcaSlicer profiles** — drag a ZIP from `~/.config/OrcaSlicer/user/<id>/filament/` into the bridge; they show up in the slot dropdown under ★ Own profiles |
 | 🧵 | **Spoolman integration** — assign spools to AMS slots, filament usage tracked and synced automatically as you print |
 | 🔗 | **Multi-ACE support** — multiple daisy-chained ACE units, including printers without a toolhead buffer |
 | 📷 | **Obico integration (experimental)** — Time-Lapse and WebRTC live stream against a self-hosted [Obico server](https://github.com/TheSpaghettiDetective/obico-server) via moonraker-obico |
 | 📐 | **Direct H.264 stream + Z-height** — low-CPU camera path for Obico, current Z derived from layer-height for the print-progress widget; auto-recovers after a printer reboot rotates its stream token, no manual reset needed |
-| 🗂️ | **GCode browser** — two tabs: files you've uploaded (with thumbnails, print history, search & filter, multi-select + bulk delete) and files stored directly on the printer's own storage (with real thumbnails, multi-select + delete) |
+| 🗂️ | **Files** — files you've uploaded (preview, print time, colors used, last result, search) and files on the printer's own storage (preview, delete) |
 | 🧩 | **Multi-printer** — multiple printers in **one** bridge instance, switch via dropdown |
 | ➕ | **Add a printer with one click** — just enter the IP, credentials are imported automatically |
-| 🖱️ | **Free-form dashboard** — drag & resize the dashboard tiles into your own layout, save it as a preset |
+| 📱 | **Phone-friendly UI** — one screen with camera, progress, filament, controls and history; also works in OrcaSlicer's device tab |
+| 🔔 | **Notifications** — print started, paused (with the printer's reason), finished, failed or cancelled, in the web UI and on your phone via ntfy, Telegram or a webhook |
 | 🔁 | **Robust MQTT reconnect** — bridge survives overnight printer reboots without manual restart |
-| 🌐 | **Multi-language UI** — DE / EN / ES / FR / IT / 中文, auto-detect browser locale |
 | 🔄 | **Self-update** — install new versions directly in the browser |
 | 🧠 | **OrcaSlicer** — full Moonraker protocol (HTTP + WebSocket); pair with the [OrcaSlicer-KX build](#-recommended-slicer) for proper per-slot vendor matching |
 
@@ -104,12 +104,12 @@ python bridge/kobrax_moonraker_bridge.py
 
 Open the Web UI: **`http://BRIDGE-IP:7125`**
 
-On first start the **Printers tab** shows *"+ Add printer"* — just enter the printer's IP
+Open **Settings → Printers → Add printer** and enter the printer's IP
 address, the rest (username, password, device ID) is fetched from the printer and decrypted
 automatically. Done.
 
-> More than one printer? Just click *"+ Add printer"* again — each gets its own port
-> (7125, 7126, …) and is selectable from the header dropdown.
+> More than one printer? Add it the same way: each gets its own port
+> (7125, 7126, …) and is selectable from the printer menu in the top bar.
 
 ### 4. Connect OrcaSlicer
 
@@ -184,7 +184,7 @@ OrcaSlicer-KX is a build of [OrcaSlicer](https://github.com/SoftFever/OrcaSlicer
 
 ## 🔧 Getting credentials manually
 
-Normally not needed — *"+ Add printer"* does this automatically. If you do need it:
+Normally not needed — **Add printer** does this automatically. If you do need it:
 
 ```bash
 fetch_credentials --ip 192.168.x.x --write-config
@@ -233,7 +233,7 @@ docker compose pull && docker compose up -d
 <details>
 <summary><b>"Wrong MQTT credentials" on start</b></summary>
 
-- Re-add the printer via *"+ Add printer"*, or run
+- Re-add the printer via **Add printer**, or run
   `fetch_credentials --ip <ip> --write-config` and restart the bridge
 - Enter only the IP address, no port (✗ `192.168.1.102:9883` → ✓ `192.168.1.102`)
 </details>

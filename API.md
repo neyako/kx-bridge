@@ -199,6 +199,7 @@ only paints the GCode actually uses, paint N to slot N.
 |---|---|---|---|
 | GET | `/kx/filament/slots` | Current AMS slot contents + any user profile override | |
 | GET | `/kx/filament/profiles?type=&vendor=` | Curated OrcaSlicer filament profile catalog (system + user-imported) | Optional filters |
+| GET | `/kx/filament/colors` | Brand color catalog for the slot editor: `{source, updated, brands: {brand: [[material, color name, "RRGGBB"], ...]}}`; multi-color filaments list several hex values separated by commas. Built from SpoolmanDB by `tools/build_filament_colors.py`, gzip when accepted | |
 | GET | `/kx/filament/profiles/user` | User-imported profiles only (for the settings management list) | |
 | POST | `/kx/filament/profiles/user` | Import profiles from a ZIP or `.json` file(s) (multipart) | Multipart field `file`/`files`/`upload`; ZIP entries or bare `.json`, parsed via `orca_filaments.parse_profile_bytes` |
 | DELETE | `/kx/filament/profiles/user?vendor=&name=` | Delete one user profile (both params) or all (no params) | |
@@ -225,6 +226,7 @@ authoring reference; this is just the wire surface.
 | POST | `/kx/plugins/{id}/disable` | Disable a plugin, writes `config.ini`, restarts the bridge |
 | GET | `/kx/plugins/{id}/lang/{code}.json` | This plugin's own translation file for one language — never 404s, `{}` for any missing/invalid case |
 | `*` | `/kx/plugin/{id}/{anything}` | A plugin's own routes, namespaced automatically under its id (see `register_routes()` in PLUGIN_DEVELOPMENT.md §3.4) — note the singular `plugin` here vs. the plural `plugins` above, both are real and distinct |
+| POST | `/kx/plugin/notify/test` | Send a test message to every enabled and configured notification channel (saved settings) | Returns `{"result": {"ntfy": true, ...}}`; 400 when no channel is usable |
 
 A bundled plugin migrated from a pre-v2 URL keeps answering its old path
 too, via `legacy_routes` in its manifest (e.g. `/kx/spoolman/status` still
@@ -258,9 +260,8 @@ set in config; `/kx/printers` exposes this as `has_power_control`.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/kx/events` | Recent print lifecycle events, newest first: `{result: [{id, ts, kind, title, text, file?, code?}], printer}`. `kind` is `start`, `pause`, `finish`, `fail`, `cancel` or `upload`. In memory, last 100, cleared on restart |
-| GET | `/kx/ui/{name}` | Serves theme assets (JS/CSS/vendored libs) and translation JSON files under the active UI theme; vendored libs fall back to the `default` theme |
+| GET | `/kx/ui/{name}` | Serves theme assets (`style.css`, `app.js`, `lib/*.js|css`) of the active UI theme |
 | GET | `/` , `/printer{N}` | Serves the Web UI (index.html with CSS/JS inlined for embedded-webview compatibility, e.g. OrcaSlicer's device tab) |
-| GET | `/classic` | Serves the stock `default` theme regardless of the active theme (used by themes for screens they have not rebuilt) |
 | GET | `/favicon.ico` | Favicon |
 
 ---

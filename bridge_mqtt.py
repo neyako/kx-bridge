@@ -70,7 +70,7 @@ class MqttCallbacksMixin:
         
         self._note_print_state(kobra_state, d, payload.get("code", 0), payload.get("msg", ""))
 
-        if kobra_state in ("pause", "paused", "failed"):
+        if kobra_state in ("pausing", "pause", "paused", "failed"):
             pause_msg = payload.get("msg", "")
             if pause_msg:
                 error_code = payload.get("code", 0)
@@ -260,13 +260,15 @@ class MqttCallbacksMixin:
         # "busy"/"free" are device states, not print lifecycle states
         if not kobra_state or kobra_state in ("busy", "free"):
             return
+        if kobra_state == "pausing":
+            # transitional: the pause event fires on pause/paused, which may
+            # carry the reason only here or only there
+            if msg:
+                self._pause_reason = (msg, code or 0)
+            return
         prev = self._event_state
         new_g, prev_g = self._lifecycle_group(kobra_state), self._lifecycle_group(prev)
         self._event_state = kobra_state
-        if prev and new_g == prev_g == "paused" and msg and self._events:
-            last = self._events[-1]
-            if last["kind"] == "pause" and last["title"] == "Paused":
-                last.update(title=msg, code=code or 0)  # reason came after "pausing"
         if not prev or new_g == prev_g:
             return
         fname = (data or {}).get("filename") or self._state.get("filename", "")
@@ -274,6 +276,9 @@ class MqttCallbacksMixin:
         if new_g == "printing" and prev_g != "paused":
             self._emit_event("start", "Print started", fname, file=fname)
         elif new_g == "paused":
+            if not msg:
+                msg, code = self._pause_reason
+            self._pause_reason = ("", 0)
             self._emit_event("pause", msg or "Paused", fname, file=fname, code=code or 0)
         elif kobra_state == "finished" and was_active:
             self._emit_event("finish", "Print finished", fname, file=fname)

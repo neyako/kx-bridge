@@ -23,6 +23,7 @@ import copy
 import time
 import html
 import hashlib
+import functools
 import pathlib
 import asyncio
 import logging
@@ -67,7 +68,12 @@ _KX_UI_LIB_TYPES: dict[str, str] = {
     ".js":  "application/javascript",
     ".css": "text/css",
 }
-_KX_UI_TRANSLATION_RE = re.compile(r"^translations/([a-z]{2}(?:-[a-z]{2})?)\.json$")
+
+
+@functools.lru_cache(maxsize=4)
+def _read_static_bytes(path: str) -> bytes:
+    with open(path, "rb") as f:
+        return f.read()
 
 
 class EndpointsMixin:
@@ -250,6 +256,18 @@ class EndpointsMixin:
             })
         return self._json_cors({"result": slots})
 
+    async def handle_kx_filament_colors(self, request):
+        """GET /kx/filament/colors - brand color catalog for the slot editor
+        (data/filament_colors.json, built from SpoolmanDB by
+        tools/build_filament_colors.py). ~170 KB, gzip when the client accepts it."""
+        path = self._find_static_json("filament_colors.json")
+        if not path:
+            return self._json_cors({"error": "color catalog not installed"}, status=404)
+        resp = web.Response(body=_read_static_bytes(path), content_type="application/json",
+                            headers={"Cache-Control": "public, max-age=86400", **self._CORS})
+        resp.enable_compression()
+        return resp
+
     async def handle_kx_filament_profiles(self, request):
         """Returns the static list of OrcaSlicer filament profiles
         (from bridge/data/orca_filaments.json - produced by the generator script
@@ -390,7 +408,10 @@ class EndpointsMixin:
                                 "total_user": len(existing)})
 
     def _find_orca_filaments_json(self) -> str | None:
-        """Finds the static JSON file. Sits next to web/ under _WEB_BASE/data/
+        return self._find_static_json("orca_filaments.json")
+
+    def _find_static_json(self, name: str) -> str | None:
+        """Finds a bundled data/ file. Sits next to web/ under _WEB_BASE/data/
         — in allen 3 Deployment-Modi:
           • Dev:     bridge/data/orca_filaments.json
           * Docker:  /app/data/orca_filaments.json (static in the image, NOT the
@@ -401,12 +422,12 @@ class EndpointsMixin:
         On conflict: second lookup under ../bridge/data/ as a fallback for dev setups."""
         candidates = [
             # Docker: COPY bridge/data -> /app/static/ (data/ is a volume -> shadowed)
-            os.path.join(_WEB_BASE, "static", "orca_filaments.json"),
-            os.path.join(_WEB_BASE, "data", "orca_filaments.json"),
+            os.path.join(_WEB_BASE, "static", name),
+            os.path.join(_WEB_BASE, "data", name),
         ]
         here = os.path.dirname(os.path.abspath(__file__))
-        candidates.append(os.path.join(here, "data", "orca_filaments.json"))
-        candidates.append(os.path.join(here, "..", "bridge", "data", "orca_filaments.json"))
+        candidates.append(os.path.join(here, "data", name))
+        candidates.append(os.path.join(here, "..", "bridge", "data", name))
         for c in candidates:
             if os.path.isfile(c):
                 return c
@@ -1116,11 +1137,11 @@ class EndpointsMixin:
             log.warning("Print start: no response from printer")
             self._emit_event("fail", "Printer did not answer the print start", filename, file=filename)
 
-    def _theme_index_path(self, theme: str | None = None) -> str:
-        return os.path.join(_WEB_BASE, "web", "themes", theme or self._ui_theme, "index.html")
+    def _theme_index_path(self) -> str:
+        return os.path.join(_WEB_BASE, "web", "themes", self._ui_theme, "index.html")
 
-    def _load_index_template_cached(self, theme: str | None = None) -> str:
-        path = self._theme_index_path(theme)
+    def _load_index_template_cached(self) -> str:
+        path = self._theme_index_path()
         mtime = os.path.getmtime(path)
         key = (path, mtime)
         if self._index_tpl_cache is not None and self._index_tpl_cache_key == key:
@@ -1130,8 +1151,8 @@ class EndpointsMixin:
         self._index_tpl_cache_key = key
         return self._index_tpl_cache
 
-    def _ui_asset_cache_buster(self, theme: str | None = None) -> str:
-        base = os.path.join(_WEB_BASE, "web", "themes", theme or self._ui_theme)
+    def _ui_asset_cache_buster(self) -> str:
+        base = os.path.join(_WEB_BASE, "web", "themes", self._ui_theme)
         mt = 0.0
         for fn in ("index.html", "style.css", "app.js"):
             try:
@@ -1262,17 +1283,8 @@ class EndpointsMixin:
             if not ctype:
                 raise web.HTTPNotFound()
             path = os.path.join(_WEB_BASE, "web", "themes", self._ui_theme, name)
-            if not os.path.isfile(path):
-                # vendored libs of the stock theme, needed by /classic
-                path = os.path.join(_WEB_BASE, "web", "themes", "default", name)
         else:
-            m = _KX_UI_TRANSLATION_RE.match(name)
-            if not m:
-                raise web.HTTPNotFound()
-            lang = m.group(1)
-            ctype = "application/json"
-            cache_control = "no-store"
-            path = os.path.join(_WEB_BASE, "web", "translations", f"{lang}.json")
+            raise web.HTTPNotFound()
 
         try:
             raw = pathlib.Path(path).read_text(encoding="utf-8")
@@ -1286,18 +1298,12 @@ class EndpointsMixin:
             headers={"Cache-Control": cache_control},
         )
 
-    async def handle_index_classic(self, request):
-        """The stock UI, kept reachable at /classic while another theme is
-        active, for screens that theme has not rebuilt yet."""
-        return await self.handle_index(request, theme="default")
-
-    async def handle_index(self, request, theme: str | None = None):
-        theme = theme or self._ui_theme
+    async def handle_index(self, request):
         try:
-            tpl = self._load_index_template_cached(theme)
+            tpl = self._load_index_template_cached()
         except OSError:
-            p = self._theme_index_path(theme)
-            log.error("Web UI theme file missing or unreadable: %s (theme: %s)", p, theme)
+            p = self._theme_index_path()
+            log.error("Web UI theme file missing or unreadable: %s (theme: %s)", p, self._ui_theme)
             return web.Response(
                 text="<pre>KX-Bridge: index.html not found.\nExpected:\n"
                 + html.escape(p, quote=True)
@@ -1305,18 +1311,14 @@ class EndpointsMixin:
                 status=500,
                 content_type="text/html; charset=utf-8",
             )
-        page = tpl.replace("__UI_ASSETS_VER__", self._ui_asset_cache_buster(theme))
+        page = tpl.replace("__UI_ASSETS_VER__", self._ui_asset_cache_buster())
 
         # Embed CSS + JS INLINE instead of just linking. OrcaSlicer's
         # embedded device tab webview does NOT load external <link>/<script src>
         # (only the bare HTML) -> without inlining neither
         # a single button works there (Issue #29). It is equally correct in a normal browser.
-        base = os.path.join(_WEB_BASE, "web", "themes", theme)
+        base = os.path.join(_WEB_BASE, "web", "themes", self._ui_theme)
 
-        # Inline vendored lib CSS/JS too — the OrcaSlicer webview loads no
-        # external <link>/<script src>, so GridStack (and its stylesheet) must
-        # be embedded like style.css/app.js. Order matters: GridStack's <script>
-        # sits in <head>, before app.js, so it is defined when app.js inits.
         def _inline_css(rel_path: str, link_tag: str):
             nonlocal page
             try:
@@ -1335,8 +1337,6 @@ class EndpointsMixin:
             except OSError:
                 pass
 
-        _inline_css("lib/gridstack.min.css", '<link rel="stylesheet" href="/kx/ui/lib/gridstack.min.css">')
-        _inline_js("lib/gridstack-all.min.js", '<script src="/kx/ui/lib/gridstack-all.min.js"></script>')
         _inline_css("style.css", '<link rel="stylesheet" href="/kx/ui/style.css">')
         _inline_js("app.js", '<script src="/kx/ui/app.js"></script>', version_sub=True)
 

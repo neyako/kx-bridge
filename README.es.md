@@ -41,19 +41,19 @@ ninguna está oficialmente probada ni soportada. Se agradece el feedback.</sub>
 |---|---|
 | 🖨️ | **Control de impresora** — iniciar, pausar, reanudar, cancelar, temperaturas, velocidad de impresión |
 | 📊 | **Estado en tiempo real** — temperatura, progreso, capas, tiempo restante, transmisión de cámara |
-| 🎨 | **AMS / multicolor** — ranuras con **selector de perfil por ranura** (asigna tu propia marca de los perfiles de OrcaSlicer a cada ranura); el puente escribe material y color al display de la impresora |
+| 🎨 | **AMS / multicolor** — **selector de perfil por ranura** y un **catálogo de colores por marca** (colores oficiales de Bambu Lab, ANYCUBIC, Polymaker, Sunlu, ELEGOO y más); el diálogo de impresión asigna cada color del archivo a una ranura cargada y omite los colores que nunca se imprimen |
 | 🏷️ | **Coincidencia de etiquetas RFID personalizadas** — las bobinas etiquetadas con herramientas de terceros (p. ej. la app "ACE RFID") se emparejan automáticamente por marca + material con tus perfiles de OrcaSlicer importados, en lugar de caer en un perfil genérico |
 | 📦 | **Importa tus propios perfiles de OrcaSlicer** — arrastra un ZIP de `~/.config/OrcaSlicer/user/<id>/filament/` al puente; aparecen en el desplegable de la ranura bajo ★ Perfiles propios |
 | 🧵 | **Integración con Spoolman** — asigna bobinas a las ranuras del AMS, el consumo de filamento se registra y sincroniza automáticamente al imprimir |
 | 🔗 | **Soporte multi-ACE** — múltiples unidades ACE encadenadas, incluso en impresoras sin buffer en el cabezal |
 | 📷 | **Integración con Obico (experimental)** — Time-Lapse y stream en vivo WebRTC contra un [servidor Obico](https://github.com/TheSpaghettiDetective/obico-server) autoalojado vía moonraker-obico |
 | 📐 | **Stream H.264 directo + altura Z** — ruta de cámara de bajo consumo de CPU para Obico, Z actual derivada de la altura de capa (widget de progreso); se recupera automáticamente tras un reinicio de la impresora que rota el token del stream, sin necesidad de reinicio manual |
-| 🗂️ | **Explorador de GCode** — dos pestañas: archivos subidos (con vistas previas, historial de impresión, búsqueda y filtros, selección múltiple + borrado masivo) y archivos almacenados directamente en la memoria de la impresora (con vistas previas reales, selección múltiple + borrado) |
+| 🗂️ | **Archivos** — archivos subidos (vista previa, tiempo de impresión, colores usados, último resultado, búsqueda) y archivos en la memoria de la impresora (vista previa, borrar) |
 | 🧩 | **Multi-impresora** — múltiples impresoras en **una** instancia del puente, cambia mediante un menú desplegable |
 | ➕ | **Añade una impresora con un clic** — solo introduce la IP, las credenciales se importan automáticamente |
-| 🖱️ | **Panel de control libre** — arrastra y redimensiona las tarjetas del panel a tu gusto, guárdalo como preset |
+| 📱 | **Interfaz apta para móvil** — una pantalla con cámara, progreso, filamento, controles e historial; también funciona en la pestaña de dispositivo de OrcaSlicer (interfaz en inglés por ahora) |
+| 🔔 | **Notificaciones** — impresión iniciada, pausada (con el motivo de la impresora), terminada, fallida o cancelada, en la interfaz web y en tu móvil vía ntfy, Telegram o webhook |
 | 🔁 | **Reconexión MQTT robusta** — el puente sobrevive a reinicios nocturnos de la impresora sin reinicio manual |
-| 🌐 | **Interfaz multilingüe** — DE / EN / ES / FR / IT / 中文, detecta automáticamente el idioma del navegador |
 | 🔄 | **Actualización automática** — instala nuevas versiones directamente desde el navegador |
 | 🧠 | **OrcaSlicer** — protocolo Moonraker completo (HTTP + WebSocket); usa el [build OrcaSlicer-KX](#-slicer-recomendado) para emparejamiento correcto de vendor por ranura |
 
@@ -102,12 +102,12 @@ python bridge/kobrax_moonraker_bridge.py
 
 Abre la interfaz web: **`http://IP-DEL-PUENTE:7125`**
 
-En el primer inicio, la pestaña **Impresoras** muestra *"+ Añadir impresora"* — solo introduce la dirección IP
+En **Settings → Printers → Add printer** solo introduce la dirección IP
 de la impresora, el resto (usuario, contraseña, ID de dispositivo) se obtiene de la impresora y se desencripta
 automáticamente. Listo.
 
-> ¿Más de una impresora? Simplemente haz clic en *"+ Añadir impresora"* de nuevo — cada una recibe su propio puerto
-> (7125, 7126, …) y se puede seleccionar desde el menú desplegable del encabezado.
+> ¿Más de una impresora? Añádela igual: cada una recibe su propio puerto
+> (7125, 7126, …) y se selecciona desde el menú de impresoras de la barra superior.
 
 ### 4. Conecta OrcaSlicer
 
@@ -183,7 +183,7 @@ OrcaSlicer-KX es un build de [OrcaSlicer](https://github.com/SoftFever/OrcaSlice
 
 ## 🔧 Obtener credenciales manualmente
 
-Normalmente no es necesario — *"+ Añadir impresora"* lo hace automáticamente. Si lo necesitas:
+Normalmente no es necesario — **Add printer** (Settings → Printers) lo hace automáticamente. Si lo necesitas:
 
 ```bash
 fetch_credentials --ip 192.168.x.x --write-config
@@ -232,7 +232,7 @@ docker compose pull && docker compose up -d
 <details>
 <summary><b>"Credenciales MQTT incorrectas" al iniciar</b></summary>
 
-- Vuelve a añadir la impresora mediante *"+ Añadir impresora"*, o ejecuta
+- Vuelve a añadir la impresora mediante **Add printer** (Settings → Printers), o ejecuta
   `fetch_credentials --ip <ip> --write-config` y reinicia el puente
 - Introduce solo la dirección IP, sin puerto (✗ `192.168.1.102:9883` → ✓ `192.168.1.102`)
 </details>

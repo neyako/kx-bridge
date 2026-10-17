@@ -138,6 +138,13 @@ class SpoolmanPlugin(ServicePlugin):
 
     def on_mqtt_event(self, ctx, topic: str, payload: dict) -> None:
         ...  # bei jeder eingehenden MQTT-Nachricht vom Drucker
+
+    def on_print_event(self, ctx, event: dict) -> None:
+        ...  # bei jedem Eintrag im Ereignis-Feed /kx/events: kind = start,
+             # pause, finish, fail, cancel, upload (+ title, text, file, code).
+             # Läuft im MQTT-Thread: nie blockieren, Netzwerk-Calls in einen
+             # Worker-Thread. Zusätzliche Keys am Dict sieht die Web-UI beim
+             # nächsten Poll (das Notify-Plugin trägt so "sent" ein).
 ```
 
 **`ProtocolShimPlugin`** — für Plugins, die nur eigene HTTP-Routen
@@ -317,7 +324,7 @@ lesen.
 |---|---|
 | `title` | Anzeigename (Settings→Plugins-Karte) |
 | `slot` | Ziel-Slot, siehe Slot-Katalog unten. **Fehlt `slot`**, landet das Widget standardmäßig in `"settings"`. |
-| `dashboard` | optional, `true` erlaubt dem Nutzer, das Widget zusätzlich als eigene Dashboard-Karte einzublenden (Drag&Drop-Editor) |
+| `dashboard` | ohne Wirkung seit der neuen Oberfläche (früher: Opt-in als Dashboard-Karte). Für eine Dashboard-Karte `"slot": "dashboard"` verwenden |
 | `order` | Sortierhinweis innerhalb eines Slots |
 
 `template.html` ist optional und nur für **Region-Slots** relevant (siehe
@@ -340,9 +347,9 @@ Es gibt zwei Arten von Slots:
 
 | Slot | Art | Render-Zeitpunkt | `ctx`-Felder |
 |---|---|---|---|
-| `settings` | Region | beim Öffnen Einstellungen→Plugins | `values` (aktuelle Settings-Werte des Plugins) |
-| `dashboard` | Region | einmalig beim Laden der Plugin-Runtime | — |
-| `ams-slot` | **Fragment** | einmal **pro AMS-Slot, bei jedem Status-Poll** | `globalIndex`, `arrayIndex`, `boxId`, `empty`, `material`, `materialLabel`, `colorHex`, `active`, `loaded`, `percent`, `profile`, `slot`, `state` |
+| `settings` | Region | beim Öffnen von Settings → Plugins → *Settings* des Plugins (Dialog unter den Feldern) | `values` (aktuelle Settings-Werte des Plugins) |
+| `dashboard` | Region | einmalig beim Laden der Plugin-Runtime, im Abschnitt „Plugins" unter History | — |
+| `ams-slot` | **Fragment** | beim Öffnen des Slot-Editors (Tippen auf einen Filament-Slot), einmal pro Rendern des Editors | `globalIndex`, `arrayIndex`, `boxId`, `empty`, `material`, `materialLabel`, `colorHex`, `active`, `loaded`, `percent`, `profile`, `slot`, `state` |
 | `print-dialog` | Region | beim Öffnen des Druckstart-Dialogs | `amsSlots`, `channels`, `storeFileId`, `storeFilename`, `mode` |
 | `header` | Region | beim Laden der Plugin-Runtime (danach hält sich das Plugin selbst über `status:updated` aktuell) | — |
 
@@ -380,16 +387,18 @@ verschiedene Slots aufrufen, falls es an mehreren Stellen beitragen will.
 
 Registrierung ist **idempotent**: Vor jedem (Re-)Lauf eines Widget-Skripts
 entfernt die Bridge zuerst dessen alte Registrierungen — ein Skript kann
-also gefahrlos mehrfach ausgeführt werden (passiert z. B. bei jedem
-Öffnen von Einstellungen→Plugins, oder bei einem Sprachwechsel).
+also gefahrlos mehrfach ausgeführt werden (passiert z. B. wenn die
+Plugin-Liste neu geladen wird).
 
-### 5.3 Fokus-Schutz bei `ams-slot`
+### 5.3 Styling
 
-Die AMS-Karten werden bei jedem Poll neu gerendert. Damit ein gerade
-geöffnetes `<select>` (z. B. eine Spulen-Auswahl) dabei nicht zuklappt,
-überspringt die Bridge den Rerender, solange der Fokus innerhalb eines
-Plugin-Slot-Containers liegt. Das ist generisch und muss von Plugin-Seite
-nicht extra behandelt werden.
+Die Oberfläche ist dunkel (schwarzer Hintergrund, weiße Schrift). Region-
+Container (`.kx-plugin-slot`) haben keinen eigenen Rahmen; ein Plugin, das
+nichts anzuzeigen hat, blendet seinen Inhalt selbst aus. Für Farben stehen
+diese CSS-Variablen bereit: `--txt`, `--txt2` (Text, gedämpfter Text),
+`--border`, `--raised`, `--card` (Flächen), `--accent`, `--ok`, `--warn`,
+`--err`. Klicks und Eingaben innerhalb eines `.kx-plugin-slot` behandelt
+die Bridge nicht, das Plugin hängt seine eigenen Handler an.
 
 ---
 
@@ -407,7 +416,7 @@ plugin.on('status:updated', function(payload){ /* payload.state */ });
 | `dialog:closed` | Druckstart-Dialog geschlossen | `{dialog}` | rein reaktiv, guter Ort zum Aufräumen |
 | `print:before-start` | direkt vor dem Druckstart-POST | `ctx` (mutierbar, siehe unten) | **einziger Hook, der eingreifen darf** |
 | `plugins:reloaded` | nach jedem Neuladen der Plugin-Runtime | `{plugins}` | z. B. Settings-Seite neu rendern |
-| `lang:changed` | nach Sprachwechsel, sobald Plugin-Übersetzungen nachgeladen sind | `{lang}` | UI-Text neu rendern |
+| `lang:changed` | derzeit nie: die Oberfläche ist nur Englisch, `plugin.t()` liefert `lang/en.json` | `{lang}` | für eine spätere Sprachauswahl reserviert |
 
 ### 6.1 `print:before-start` — der Eingriffs-Hook
 
@@ -435,8 +444,8 @@ plugin.on('print:before-start', function(ctx){
 ## 7. Frontend-Runtime-API (`plugin`-Objekt)
 
 `KX.plugin(id)` liefert ein **memoisiertes** Handle — wichtig, weil
-Widget-Skripte bei jedem Re-Render (z. B. Öffnen von
-Einstellungen→Plugins) erneut ausgeführt werden. Zustand gehört auf
+Widget-Skripte bei jedem Neuladen der Plugin-Liste (z. B. Öffnen von
+Settings) erneut ausgeführt werden. Zustand gehört auf
 `plugin.state`, nicht in lokale Closures, sonst geht er beim nächsten
 Lauf verloren.
 
