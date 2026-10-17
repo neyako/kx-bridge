@@ -918,80 +918,146 @@
   }
 
   // ══ Slot editor ═══════════════════════════════════════════════════════════
+  // Brand -> filament -> that filament's colors (official colors from the
+  // catalog, a custom color only if needed). The material sent to the printer
+  // and the OrcaSlicer profile follow the filament. CAT.brands[brand] =
+  // [[filament, type, [[color name, hex], ...], bambu id], ...]
   var CAT = null, E = null, PROFS = null, VENDORS = null;
-  var MATS = ['PLA', 'PLA+', 'PETG', 'ABS', 'ASA', 'TPU', 'PA', 'PC'];
+  var GENERIC = ['PLA', 'PLA+', 'PETG', 'ABS', 'ASA', 'TPU', 'PA', 'PC', 'PLA-CF', 'PETG-CF', 'PA-CF', 'PVA', 'HIPS'];
   function loadColors() {
     if (CAT) return Promise.resolve(CAT);
-    return api('/kx/filament/colors').then(function (j) { CAT = j; return j; }).catch(function () { CAT = {brands: {}}; return CAT; });
+    return api('/kx/filament/colors').catch(function () { return {brands: {}}; }).then(function (j) {
+      j.brands.Generic = GENERIC.map(function (t) { return [t, t, [], '']; });
+      CAT = j; return j;
+    });
+  }
+  function catBrand(name) {  // catalog brand for a profile vendor: 'Anycubic' -> 'ANYCUBIC'
+    var n = String(name || '').toLowerCase(), b = Object.keys(CAT.brands);
+    for (var i = 0; i < b.length; i++) if (b[i].toLowerCase() === n) return b[i];
+    return null;
+  }
+  function fils() { return (CAT && CAT.brands[E.brand]) || []; }
+  function filNow() {
+    var f = fils();
+    for (var i = 0; i < f.length; i++) if (f[i][0] === E.fil) return f[i];
+    return f[0] || null;
+  }
+  function profKey(p) { return p.vendor + '\u0001' + p.name; }
+  function profFor(brand, f) {
+    // Bambu: the Orca profile id is the filament id with an O in front.
+    // Others: the brand's profile with the filament's name, else its material.
+    if (!PROFS || !f) return '';
+    var i, p, best = null, score = 0, b = brand.toLowerCase(), name = f[0].toLowerCase();
+    for (i = 0; i < PROFS.length; i++) if (f[3] && PROFS[i].id === 'O' + f[3]) return profKey(PROFS[i]);
+    for (i = 0; i < PROFS.length; i++) {
+      p = PROFS[i];
+      var n = p.name.toLowerCase(), sc = 0;
+      if (p.vendor.toLowerCase() === b || n.indexOf(b) === 0) {
+        n = n.indexOf(b) === 0 ? n.slice(b.length).replace(/^\s+/, '') : n.replace(/^\S+\s+/, '');
+        sc = n === name ? 4 : n.indexOf(name) >= 0 ? 3 : fam(p.type) === fam(f[1]) ? 2 : 0;
+      } else if (p.vendor === 'Generic' && fam(p.type) === fam(f[1])) sc = String(p.type).toUpperCase() === String(f[1]).toUpperCase() ? 1.5 : 1;
+      if (sc > score) { best = p; score = sc; }
+    }
+    return best ? profKey(best) : '';
+  }
+  function pickFil(name) {  // select a filament; keep the color if the filament has it
+    E.fil = name;
+    var f = filNow();
+    if (!f) return;
+    E.type = f[1];
+    E.prof = profFor(E.brand, f); E.profAuto = true; E.profOpen = false;
+    E.cname = '';
+    for (var i = 0; i < f[2].length; i++) if ('#' + f[2][i][1].split(',')[0] === E.hex.toUpperCase()) E.cname = f[2][i][0];
+    E.custom = !f[2].length;
   }
   function openSlot(gi) {
     var s = slotByGi(gi);
     if (!s) return;
     var p = profiles[gi] || {};
     var pk = p.name ? p.vendor + '\u0001' + p.name : '';
-    E = {gi: gi, s: s, hex: s.status === 5 ? hex(s.color) : '#FFFFFF', mat: s.type || 'PLA', q: '', cname: '',
-         brand: localStorage.getItem('kxBrand') || 'ANYCUBIC', prof: pk, prof0: pk, rows: []};
+    E = {gi: gi, s: s, hex: s.status === 5 ? hex(s.color).toUpperCase() : '#FFFFFF', type: s.type || 'PLA', cname: '',
+         brand: '', fil: '', prof: pk, prof0: pk, profAuto: true, profOpen: false, custom: false, ready: false};
     openDlg('<div id="se"></div>', 'narrow', function () { E = null; });
     renderSlot();
     Promise.all([loadColors(), PROFS ? 0 : api('/kx/filament/profiles').then(function (j) { PROFS = j.result || []; }),
                  VENDORS ? 0 : api('/kx/filament/visible_vendors').then(function (j) { VENDORS = j.result || []; })])
       .catch(function () {}).then(function () {
-        if (!E) return;
-        if (!CAT.brands[E.brand]) {
-          var b = Object.keys(CAT.brands);
-          E.brand = b.indexOf('ANYCUBIC') >= 0 ? 'ANYCUBIC' : b[0] || '';
+        if (!E || E.gi !== gi) return;
+        // start from the slot's profile: its brand and filament, else the last brand used
+        var prof = null, i;
+        for (i = 0; PROFS && i < PROFS.length; i++) if (profKey(PROFS[i]) === pk) prof = PROFS[i];
+        E.brand = (prof && catBrand(prof.vendor)) || catBrand(localStorage.getItem('kxBrand')) || 'Bambu Lab';
+        var f = fils(), want = null;
+        for (i = 0; prof && i < f.length; i++) {
+          if ((f[i][3] && prof.id === 'O' + f[i][3]) || (!want && prof.name.toLowerCase().indexOf(f[i][0].toLowerCase()) >= 0)) want = f[i];
         }
+        for (i = 0; !want && i < f.length; i++) if (fam(f[i][1]) === fam(E.type)) want = f[i];
+        pickFil((want || f[0] || [''])[0]);
+        if (pk && pk !== E.prof) { E.prof = pk; E.profAuto = false; }  // keep a profile the user chose before
+        if (!E.cname && f.length) E.custom = true;  // the slot's color isn't one of the filament's colors
+        E.ready = true;
         renderSlot();
       });
   }
-  function catRows() {
-    if (!CAT || !CAT.brands[E.brand]) return [];
-    var all = CAT.brands[E.brand], q = E.q.toLowerCase(), f = fam(E.mat);
-    if (q) return all.filter(function (r) { return (r[0] + ' ' + r[1]).toLowerCase().indexOf(q) >= 0; }).slice(0, 160);
-    var same = all.filter(function (r) { return fam(r[0]) === f; });
-    return (same.length ? same : all).slice(0, 160);
+  function swatch(c) {
+    var hx = c.split(',');
+    return hx.length > 1 ? 'linear-gradient(135deg,#' + hx.join(',#') + ')' : '#' + hx[0];
   }
   function renderSlot() {
-    var s = E.s, gi = E.gi, rows = catRows();
+    var s = E.s, gi = E.gi, f = E.ready ? filNow() : null, colors = f ? f[2] : [];
     var unit = +s.box_id >= 0 ? 'ACE ' + (+s.box_id + 1) : 'Toolhead';
-    var brandOpts = CAT ? Object.keys(CAT.brands).sort(function (a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : 1; })
-      .map(function (b) { return '<option' + (b === E.brand ? ' selected' : '') + '>' + esc(b) + '</option>'; }).join('') : '';
-    var pal = rows.map(function (r, i) {
-      var c = r[2].split(',')[0], on = ('#' + c).toUpperCase() === E.hex.toUpperCase();
-      return '<button data-sw="' + i + '" title="' + esc(r[0] + ' · ' + r[1]) + '" aria-label="' + esc(r[1]) + '"' + (on ? ' class="on"' : '') +
-        ' style="background:#' + esc(c) + '"></button>';
+    var vis = VENDORS && VENDORS.length ? VENDORS.map(function (v) { return v.toLowerCase(); }) : null;
+    var brands = CAT ? Object.keys(CAT.brands).filter(function (b) {
+      return !vis || b === 'Generic' || b === E.brand || vis.indexOf(b.toLowerCase()) >= 0;
+    }) : [];
+    var brandOpts = brands.map(function (b) { return '<option' + (b === E.brand ? ' selected' : '') + '>' + esc(b) + '</option>'; }).join('');
+    var filOpts = fils().map(function (x) { return '<option' + (f && x[0] === f[0] ? ' selected' : '') + '>' + esc(x[0]) + '</option>'; }).join('');
+    var sw = colors.map(function (c, i) {
+      return '<button data-sw="' + i + '" title="' + esc(c[0]) + '" aria-label="' + esc(c[0]) + '"' + (c[0] === E.cname ? ' class="on"' : '') +
+        ' style="background:' + esc(swatch(c[1])) + '"></button>';
     }).join('');
-    var famNow = fam(E.mat), vis = VENDORS && VENDORS.length ? VENDORS : null;
-    var profOpts = '<option value="">Default for ' + esc(E.mat) + '</option>' + (PROFS || []).filter(function (p) {
-      return fam(p.type) === famNow && (!vis || vis.indexOf(p.vendor) >= 0 || p.is_user);
-    }).map(function (p) {
-      var v = p.vendor + '\u0001' + p.name;
-      return '<option value="' + esc(v) + '"' + (v === E.prof ? ' selected' : '') + '>' + esc((p.is_user ? 'Mine · ' : '') + p.vendor + ' · ' + p.name) + '</option>';
-    }).join('');
-    var mats = MATS.map(function (m) { return '<button data-mat="' + m + '"' + (m === E.mat ? ' class="on"' : '') + '>' + m + '</button>'; }).join('');
+    var profName = E.prof ? E.prof.split('\u0001')[1] : 'Default for ' + E.type, prof;
+    if (E.profOpen) {
+      var b = E.brand.toLowerCase();
+      prof = '<select class="inp" id="se-prof" style="width:100%"><option value="">Default for ' + esc(E.type) + '</option>' +
+        (PROFS || []).filter(function (p) {
+          return fam(p.type) === fam(E.type) && (p.is_user || p.vendor === 'Generic' || p.vendor.toLowerCase() === b || p.name.toLowerCase().indexOf(b) === 0);
+        }).sort(function (x, y) {  // the brand's own first, then Generic, then yours
+          var r = function (p) { return p.is_user ? 2 : p.vendor === 'Generic' ? 1 : 0; };
+          return r(x) - r(y);
+        }).map(function (p) {
+          var v = profKey(p);
+          return '<option value="' + esc(v) + '"' + (v === E.prof ? ' selected' : '') + '>' + esc((p.is_user ? 'Mine · ' : '') + p.name) + '</option>';
+        }).join('') + '</select>';
+    } else {
+      prof = '<div class="prof"><span class="tx3">OrcaSlicer profile</span><b>' + esc(profName) + '</b>' +
+        (E.profAuto && E.prof ? '<span class="tx3">matches the filament</span>' : '') + '<button data-sprof>Change</button></div>';
+    }
     var frag = KX._renderFragmentSlot('ams-slot', {globalIndex: gi, arrayIndex: gi, boxId: s.box_id, empty: s.status !== 5,
       material: s.type || '', materialLabel: s.type || '', colorHex: hex(s.color), active: S.ams_loaded_slot === gi,
       loaded: s.status === 5, percent: null, profile: profiles[gi] || null, slot: s, state: S});
     $('se').innerHTML = dlgHead('<i class="big" style="background:' + esc(E.hex) + '"></i>', 'Slot ' + (gi + 1),
       unit + (s.status === 5 ? ' · loaded' : ' · empty')) +
-      '<div class="hd"><h2>Color</h2><span class="x">' + (CAT && CAT.source ? 'Brand colors from ' + esc(CAT.source.split(' (')[0]) : '') + '</span></div>' +
-      '<div class="catf"><select class="inp" id="se-brand" aria-label="Brand">' + brandOpts + '</select>' +
-      '<input class="inp" id="se-q" placeholder="Search colors" value="' + esc(E.q) + '"></div>' +
-      '<div class="pal">' + (pal || '<span class="tx3">' + (CAT ? 'No colors for this brand and material.' : 'Loading colors…') + '</span>') + '</div>' +
-      '<div class="cname" id="se-cname">' + esc(E.cname) + '</div>' +
-      '<div class="hexrow"><input class="inp num" id="se-hex" value="' + esc(E.hex) + '" aria-label="Hex color"><input type="color" id="se-pick" value="' +
-      esc(E.hex.toLowerCase()) + '" aria-label="Pick any color"></div>' +
-      '<div class="hd"><h2>Material</h2></div><div class="mats">' + mats + '</div>' +
-      '<div class="hd"><h2>OrcaSlicer profile</h2><span class="x">Sent to Orca on filament sync</span></div>' +
-      '<select class="inp" id="se-prof" style="width:100%">' + profOpts + '</select>' +
+      '<div class="grid2 sef"><label class="fld">Brand<select class="inp" id="se-brand">' + brandOpts + '</select></label>' +
+      '<label class="fld">Filament<select class="inp" id="se-fil">' + filOpts + '</select></label></div>' +
+      (!E.ready ? '<p class="tx3 sload">Loading filaments…</p>' : colors.length ?
+        '<div class="hd"><h2>Colors</h2><span class="x tx3">' + colors.length + ' official</span></div><div class="sqs">' + sw + '</div>' : '') +
+      '<div class="picked"><b>' + esc(E.cname || 'Custom color') + '</b><span class="tx3">' + esc((f ? E.brand + ' ' + f[0] + ' · ' : '') + E.type + ' · ' + E.hex) + '</span></div>' +
+      (E.custom ? '<div class="hexrow"><input class="inp num" id="se-hex" value="' + esc(E.hex) + '" aria-label="Hex color"><input type="color" id="se-pick" value="' +
+        esc(E.hex.toLowerCase()) + '" aria-label="Pick any color"></div>' : '<button class="custom" data-scustom>' + ic('plus') + 'Custom color</button>') +
+      prof +
       (frag ? '<div class="hd"><h2>Plugins</h2></div><div class="plugbox"><div class="kx-plugin-slot">' + frag + '</div></div>' : '') +
       '<div class="foot"><button class="btn" data-feed="1">Feed</button><button class="btn" data-feed="2">Retract</button>' +
-      '<button class="btn primary grow" data-sgo>Save</button></div>';
-    E.rows = rows;
+      '<button class="btn primary grow" data-sgo' + (E.ready ? '' : ' disabled') + '>Save</button></div>';
+  }
+  function slotLive() {  // typing a custom color: update the preview, keep the inputs (and focus) as they are
+    var big = document.querySelector('#se .big'), pk = document.querySelector('#se .picked');
+    if (big) big.style.background = E.hex;
+    if (pk) pk.innerHTML = '<b>Custom color</b><span class="tx3">' + esc((E.fil ? E.brand + ' ' + E.fil + ' · ' : '') + E.type + ' · ' + E.hex) + '</span>';
   }
   function slotSave() {
-    var gi = E.gi, c = rgb(E.hex), prof = E.prof, prof0 = E.prof0, mat = E.mat;
-    api('/api/ams/set_slot', {index: gi, type: mat, color: c}).then(function () {
+    var gi = E.gi, c = rgb(E.hex), prof = E.prof, prof0 = E.prof0;
+    api('/api/ams/set_slot', {index: gi, type: E.type, color: c}).then(function () {
       if (prof === prof0) return null;
       var pv = prof ? prof.split('\u0001') : ['', ''];
       return api('/kx/filament/slots/' + gi + '/profile', {vendor: pv[0], name: pv[1]});
@@ -1420,12 +1486,12 @@
 
     // slot editor
     if ((a = t.getAttribute('data-sw'))) {
-      var row = E.rows[+a];
-      E.hex = '#' + row[2].split(',')[0].toUpperCase(); E.cname = row[0] + ' · ' + row[1];
-      if (MATS.indexOf(row[0]) >= 0 && fam(row[0]) !== fam(E.mat)) { E.mat = row[0]; E.prof = ''; }
+      var sc = filNow()[2][+a];
+      E.hex = '#' + sc[1].split(',')[0]; E.cname = sc[0]; E.custom = false;
       return renderSlot();
     }
-    if ((a = t.getAttribute('data-mat'))) { if (a !== E.mat) { E.mat = a; E.prof = ''; } return renderSlot(); }
+    if (t.hasAttribute('data-scustom')) { E.custom = true; E.cname = ''; return renderSlot(); }
+    if (t.hasAttribute('data-sprof')) { E.profOpen = true; return renderSlot(); }
     if ((a = t.getAttribute('data-feed'))) return act('/api/ams/feed', {slot_index: E.gi, type: +a}, a === '1' ? 'Feeding' : 'Retracting');
     if (t.hasAttribute('data-sgo')) return slotSave();
 
@@ -1501,9 +1567,8 @@
     var t = ev.target, k;
     if (t.closest && t.closest('.kx-plugin-slot')) return;
     if (t.id === 'files-q') { F.q = t.value; return renderFiles(); }
-    if (t.id === 'se-q') { E.q = t.value; var pos = t.selectionStart; renderSlot(); var nq = $('se-q'); nq.focus(); nq.setSelectionRange(pos, pos); return; }
-    if (t.id === 'se-hex') { if (/^#?[0-9a-f]{6}$/i.test(t.value)) { E.hex = ('#' + t.value.replace('#', '')).toUpperCase(); E.cname = ''; $('se-pick').value = E.hex.toLowerCase(); } return; }
-    if (t.id === 'se-pick') { E.hex = t.value.toUpperCase(); E.cname = ''; $('se-hex').value = E.hex; return; }
+    if (t.id === 'se-hex') { if (/^#?[0-9a-f]{6}$/i.test(t.value)) { E.hex = ('#' + t.value.replace('#', '')).toUpperCase(); E.cname = ''; $('se-pick').value = E.hex.toLowerCase(); slotLive(); } return; }
+    if (t.id === 'se-pick') { E.hex = t.value.toUpperCase(); E.cname = ''; $('se-hex').value = E.hex; slotLive(); return; }
     if ((k = t.getAttribute('data-skey')) && t.tagName === 'INPUT') {
       var st = t.getAttribute('data-stype'), v = t.value;
       if (st === 'int') v = parseInt(v || '0', 10); else if (st === 'float') v = parseFloat(v || '0');
@@ -1516,8 +1581,15 @@
     if (t.id === 'c-fan-r') { S.fan_speed = +t.value; renderControl(isActive()); return act('/api/fan', {speed: +t.value}); }
     if (t.id === 'upload-in') { if (t.files[0]) uploadFile(t.files[0]); t.value = ''; return; }
     if (t.id === 'prof-in') { if (t.files.length) importProfiles(t.files); t.value = ''; return; }
-    if (t.id === 'se-brand') { E.brand = t.value; E.q = ''; localStorage.setItem('kxBrand', t.value); return renderSlot(); }
-    if (t.id === 'se-prof') { E.prof = t.value; return; }
+    if (t.id === 'se-brand') {
+      E.brand = t.value; localStorage.setItem('kxBrand', t.value);
+      var bf = fils(), keep = null;
+      for (var bi = 0; !keep && bi < bf.length; bi++) if (fam(bf[bi][1]) === fam(E.type)) keep = bf[bi];
+      pickFil((keep || bf[0] || [''])[0]);
+      return renderSlot();
+    }
+    if (t.id === 'se-fil') { pickFil(t.value); return renderSlot(); }
+    if (t.id === 'se-prof') { E.prof = t.value; E.profAuto = false; return; }
     if (t.id === 's-default-slot') return setVal('default_ams_slot', t.value);
     if ((k = t.getAttribute('data-skey')) && t.tagName === 'SELECT') return setVal(k, t.value);
     if ((k = t.getAttribute('data-mkey'))) {

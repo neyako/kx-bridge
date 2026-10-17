@@ -43,7 +43,7 @@ officially tested or supported. Feedback welcome.</sub>
 |---|---|
 | 🖨️ | **Printer control** — start, pause, resume, cancel, temperatures, print speed |
 | 📊 | **Live status** — temperature, progress, layers, remaining time, camera stream |
-| 🎨 | **AMS / multicolor** — per-slot **profile picker** and a **brand color catalog** (official colors of Bambu Lab, ANYCUBIC, Polymaker, Sunlu, ELEGOO and more); the print dialog matches each color of the file to a loaded slot and skips colors the file never prints |
+| 🎨 | **AMS / multicolor** — slot editor that picks **brand → filament → official color** (Bambu Lab PLA Basic, PLA Matte, PETG HF… plus ANYCUBIC, Polymaker, Sunlu, ELEGOO and more), with the OrcaSlicer profile following the filament; the print dialog matches each color of the file to a loaded slot and skips colors the file never prints |
 | 🏷️ | **Custom RFID tag matching** — spools tagged with third-party tools (e.g. the "ACE RFID" app) auto-match vendor + material against your imported OrcaSlicer profiles instead of falling back to a generic default |
 | 📦 | **Import your own OrcaSlicer profiles** — drag a ZIP from `~/.config/OrcaSlicer/user/<id>/filament/` into the bridge; they show up in the slot dropdown under ★ Own profiles |
 | 🧵 | **Spoolman integration** — assign spools to AMS slots, filament usage tracked and synced automatically as you print |

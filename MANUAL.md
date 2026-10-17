@@ -116,17 +116,17 @@ plate's objects and marks the ones already skipped.
 
 Tap a slot on the dashboard to edit it:
 
-- **Color** — pick from the brand color catalog: choose the brand (Bambu
-  Lab, ANYCUBIC, Polymaker, Sunlu, ELEGOO, eSun and about 60 more from
-  [SpoolmanDB](https://github.com/Donkie/SpoolmanDB)), and the swatches show
-  that brand's colors for the slot's material with their official names.
-  Search finds colors across materials. A hex field and a free color picker
-  cover anything else.
-- **Material** — PLA, PLA+, PETG, ABS, ASA, TPU, PA, PC. Picking a catalog
-  color of another material switches it.
-- **OrcaSlicer profile** — the profile sent to OrcaSlicer on filament sync
-  instead of a generic one. Your imported profiles are listed with
-  "Mine".
+- **Brand** and **Filament** — e.g. Bambu Lab → PLA Basic, PLA Matte, PETG HF,
+  or ANYCUBIC → PLA Silk. Bambu Lab's filaments and colors are the official
+  ones OrcaSlicer shows; other brands come from
+  [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) (about 65 brands).
+  **Generic** lists plain materials (PLA, PETG, PLA-CF, …) for anything else.
+  The filament sets the material the printer gets.
+- **Colors** — that filament's official colors with their names. **Custom
+  color** opens a hex field and a color picker for anything else.
+- **OrcaSlicer profile** — follows the filament (Bambu PLA Matte for Bambu Lab
+  PLA Matte) and is sent to OrcaSlicer on filament sync. **Change** picks
+  another profile of the same material: the brand's, a generic one or yours.
 - **Feed** and **Retract**.
 - Plugin sections, e.g. Spoolman's spool for this slot.
 
@@ -143,8 +143,8 @@ OrcaSlicer: **Help → Show Configuration Folder → user/<id>/filament/**).
 
 ### Visible brands
 
-**Settings → Filament → Visible brands** limits which vendors the slot's
-profile list offers. Nothing selected shows all; your own profiles always
+**Settings → Filament → Visible brands** limits which brands the slot editor
+offers. Nothing selected shows all; Generic and your own profiles always
 show.
 
 ### Spoolman integration

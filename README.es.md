@@ -41,7 +41,7 @@ ninguna está oficialmente probada ni soportada. Se agradece el feedback.</sub>
 |---|---|
 | 🖨️ | **Control de impresora** — iniciar, pausar, reanudar, cancelar, temperaturas, velocidad de impresión |
 | 📊 | **Estado en tiempo real** — temperatura, progreso, capas, tiempo restante, transmisión de cámara |
-| 🎨 | **AMS / multicolor** — **selector de perfil por ranura** y un **catálogo de colores por marca** (colores oficiales de Bambu Lab, ANYCUBIC, Polymaker, Sunlu, ELEGOO y más); el diálogo de impresión asigna cada color del archivo a una ranura cargada y omite los colores que nunca se imprimen |
+| 🎨 | **AMS / multicolor** — editor de ranura que elige **marca → filamento → color oficial** (Bambu Lab PLA Basic, PLA Matte, PETG HF… y ANYCUBIC, Polymaker, Sunlu, ELEGOO y más), con el perfil de OrcaSlicer según el filamento; el diálogo de impresión asigna cada color del archivo a una ranura cargada y omite los colores que nunca se imprimen |
 | 🏷️ | **Coincidencia de etiquetas RFID personalizadas** — las bobinas etiquetadas con herramientas de terceros (p. ej. la app "ACE RFID") se emparejan automáticamente por marca + material con tus perfiles de OrcaSlicer importados, en lugar de caer en un perfil genérico |
 | 📦 | **Importa tus propios perfiles de OrcaSlicer** — arrastra un ZIP de `~/.config/OrcaSlicer/user/<id>/filament/` al puente; aparecen en el desplegable de la ranura bajo ★ Perfiles propios |
 | 🧵 | **Integración con Spoolman** — asigna bobinas a las ranuras del AMS, el consumo de filamento se registra y sincroniza automáticamente al imprimir |

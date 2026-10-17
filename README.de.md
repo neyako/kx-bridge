@@ -40,7 +40,7 @@ Feedback willkommen.</sub>
 |---|---|
 | 🖨️ | **Druckersteuerung** — Start, Pause, Resume, Abbruch, Temperaturen, Druckgeschwindigkeit |
 | 📊 | **Live-Status** — Temperatur, Fortschritt, Layer, Restzeit, Kamera-Stream |
-| 🎨 | **AMS / Multicolor** — **Profil-Picker pro Slot** und ein **Markenfarben-Katalog** (offizielle Farben von Bambu Lab, ANYCUBIC, Polymaker, Sunlu, ELEGOO u. a.); der Druckdialog ordnet jede Farbe der Datei einem geladenen Slot zu und überspringt Farben, die nie gedruckt werden |
+| 🎨 | **AMS / Multicolor** — Slot-Editor mit **Marke → Filament → offizielle Farbe** (Bambu Lab PLA Basic, PLA Matte, PETG HF… sowie ANYCUBIC, Polymaker, Sunlu, ELEGOO u. a.), das OrcaSlicer-Profil folgt dem Filament; der Druckdialog ordnet jede Farbe der Datei einem geladenen Slot zu und überspringt Farben, die nie gedruckt werden |
 | 🏷️ | **Custom-RFID-Tag-Matching** — mit Drittanbieter-Tools (z.B. der „ACE RFID"-App) beschriebene Spulen werden automatisch nach Marke + Material gegen deine importierten OrcaSlicer-Profile gematcht, statt auf ein generisches Profil zurückzufallen |
 | 📦 | **Eigene OrcaSlicer-Profile importieren** — ZIP aus `~/.config/OrcaSlicer/user/<id>/filament/` in die Bridge ziehen; tauchen im Slot-Dropdown unter ★ Eigene Profile auf |
 | 🧵 | **Spoolman-Integration** — Spulen einzelnen AMS-Slots zuweisen, Filament-Verbrauch wird automatisch beim Drucken erfasst und synchronisiert |
