@@ -314,6 +314,7 @@ svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.75;str
 .chan2 .t{display:flex;align-items:center;gap:10px}
 .chan2 .t b{font-weight:600}
 .chan2 .t .tog{margin-left:auto}
+.cfl>:last-child:nth-child(odd){grid-column:1/-1}  /* a lone or last odd field takes the full width */
 .chk{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
 .chk button{display:flex;align-items:center;gap:9px;padding:11px 12px;background:var(--s2);border-radius:12px;font-size:13.5px;text-align:left}
 .savebar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:35;display:flex;align-items:center;gap:10px;padding:8px 8px 8px 16px;border-radius:14px;background:var(--s2);border:1px solid var(--line2);box-shadow:0 18px 48px rgba(0,0,0,.7);font-size:13.5px;max-width:calc(100vw - 24px)}
@@ -447,6 +448,8 @@ svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.75;str
   .padd .r{flex:1;margin-left:0}.padd .inp{flex:1;width:auto}
   .shint{display:block;margin:10px 2px;font-size:12.5px;color:var(--tx3)}
   .chan2 .t>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .grid2.cfl{grid-template-columns:1fr}
+  .savebar .sbx{display:none}  /* the button says it restarts */
   .grid2,.chk{grid-template-columns:1fr 1fr}
   .dlg,.dlg.narrow{top:0;left:0;transform:none;width:100%;max-width:100%;height:100%;max-height:none;border:0;border-radius:0;padding:14px 14px calc(14px + env(safe-area-inset-bottom))}
   .dlg .foot{position:-webkit-sticky;position:sticky;bottom:0;background:var(--s1);padding:10px 0 0}

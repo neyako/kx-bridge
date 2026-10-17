@@ -1208,14 +1208,16 @@
     else if (p.state !== 'ok') h = '<div class="pr"><div><b>Notifications are off</b><small>' + esc(p.error || 'Turn on the plugin to set up push notifications.') +
       '</small></div><div class="r"><button class="btn primary" data-pon="notify">Turn on</button></div></div>';
     else {
-      var chans = [['ntfy', 'ntfy', 'Push to your phone with the ntfy app', [['notify_ntfy_server', 'Server'], ['notify_ntfy_topic', 'Topic'], ['notify_ntfy_token', 'Access token (optional)', 1]]],
-                   ['telegram', 'Telegram', 'Message from your bot', [['notify_telegram_token', 'Bot token', 1], ['notify_telegram_chat', 'Chat ID']]],
-                   ['webhook', 'Webhook', 'POST JSON to any URL (Home Assistant, Discord, n8n)', [['notify_webhook_url', 'URL']]]];
+      // [key, label, password, placeholder]
+      var chans = [['ntfy', 'ntfy', 'Push to your phone with the ntfy app', [['notify_ntfy_server', 'Server', 0, 'https://ntfy.sh'], ['notify_ntfy_topic', 'Topic', 0, 'a hard-to-guess name'], ['notify_ntfy_token', 'Access token (optional)', 1]]],
+                   ['telegram', 'Telegram', 'Message from your bot', [['notify_telegram_token', 'Bot token', 1, 'from @BotFather'], ['notify_telegram_chat', 'Chat ID', 0, '123456789']]],
+                   ['webhook', 'Webhook', 'POST JSON to any URL (Home Assistant, Discord, n8n)', [['notify_webhook_url', 'URL', 0, 'https://']]]];
       h = '<div class="stack">' + chans.map(function (c) {
         var en = +sv('notify_' + c[0] + '_enabled');
         return '<div class="chan2"><div class="t"><b>' + c[1] + '</b><span class="tx3">' + c[2] + '</span><button class="tog' + (en ? ' on' : '') +
-          '" data-key="notify_' + c[0] + '_enabled" role="switch" aria-label="' + c[1] + '"></button></div>' + (en ? '<div class="grid2">' + c[3].map(function (fl) {
-            return '<label class="fld">' + fl[1] + '<input class="inp" data-skey="' + fl[0] + '"' + (fl[2] ? ' type="password"' : '') + ' value="' + esc(sv(fl[0]) || '') + '"></label>';
+          '" data-key="notify_' + c[0] + '_enabled" role="switch" aria-label="' + c[1] + '"></button></div>' + (en ? '<div class="grid2 cfl">' + c[3].map(function (fl) {
+            return '<label class="fld">' + fl[1] + '<input class="inp" data-skey="' + fl[0] + '"' + (fl[2] ? ' type="password"' : '') +
+              (fl[3] ? ' placeholder="' + esc(fl[3]) + '"' : '') + ' value="' + esc(sv(fl[0]) || '') + '"></label>';
           }).join('') + '</div>' : '') + '</div>';
       }).join('') + '</div><div class="chk">' + NOTIFY_EVENTS.map(function (e) {
         var on = +sv(e[0]);
