@@ -6,16 +6,16 @@ users choose "Bambu Lab · PLA Basic · Jade White" instead of hunting for a hex
 
 - Bambu Lab: the official per-filament colors OrcaSlicer ships for its color
   picker (resources/profiles/BBL/filament/filaments_color_codes.json,
-  OrcaSlicer, AGPL-3.0, see NOTICE.md). The filament id (GFA00 = PLA Basic)
-  is the Orca profile id without its "O" prefix.
+  OrcaSlicer, AGPL-3.0, see NOTICE.md). The material type comes from the
+  matching "Bambu <filament>" profile in data/orca_filaments.json, so build
+  that first (tools/gen_orca_filament_list.py).
 - Every other brand: SpoolmanDB (https://github.com/Donkie/SpoolmanDB, MIT),
   1.75 mm only, grouped into filaments by material plus finish, pattern,
   translucency and glow ("PLA Matte", "PLA Silk", "PETG Translucent").
 
-Output: {"source", "updated", "brands": {brand: [[filament, type, colors, id], ...]}}
+Output: {"source", "updated", "brands": {brand: [[filament, type, colors], ...]}}
 colors = [[name, hex], ...], hex "RRGGBB" or "RRGGBB,RRGGBB,..." for
-multi-color filaments; type = the material the printer gets; id is "" except
-for Bambu filaments.
+multi-color filaments; type = the material the printer gets.
 
 Usage: tools/build_filament_colors.py [spoolmandb.json] [orca_color_codes.json]
 """
@@ -49,14 +49,20 @@ def _color_key(c):
     return ("," in c[1], s > .15, h if s > .15 else l, l)
 
 
+def _words(s: str) -> str:
+    return " ".join(s.lower().replace("-", " ").split())
+
+
 def bambu(codes: dict) -> list:
-    types = {p["id"][1:]: p["type"] for p in json.loads((ROOT / "data" / "orca_filaments.json").read_text())
-             if p.get("vendor") == "Bambu Lab" and p.get("id", "").startswith("O")}
+    # "PLA Basic" -> the "Bambu PLA Basic" profile's type (Orca's profile ids
+    # changed in 2.5, names didn't); "ASA Aero" matches "Bambu ASA-Aero"
+    types = {_words(p["name"]).removeprefix("bambu "): p["type"]
+             for p in json.loads((ROOT / "data" / "orca_filaments.json").read_text()) if p.get("vendor") == "Bambu Lab"}
     fils: dict[str, list] = {}
     for e in codes["data"]:
         hx = ",".join(c[1:7].upper() for c in e["fila_color"])
         name = (e.get("fila_color_name") or {}).get("en") or ""
-        f = fils.setdefault(e["fila_id"], [e["fila_type"], types.get(e["fila_id"]) or e["fila_type"].split()[0].upper(), [], e["fila_id"]])
+        f = fils.setdefault(e["fila_id"], [e["fila_type"], types.get(_words(e["fila_type"])) or e["fila_type"].split()[0].upper(), []])
         if [name, hx] not in f[2]:
             f[2].append([name, hx])
     for f in fils.values():
@@ -90,7 +96,7 @@ def spoolman(entries: list) -> dict:
         hexes = f.get("color_hexes") or ([f["color_hex"]] if f.get("color_hex") else [])
         if not hexes:
             continue
-        line = brands.setdefault(f["manufacturer"], {}).setdefault(_line(f), [_line(f), f["material"], [], ""])
+        line = brands.setdefault(f["manufacturer"], {}).setdefault(_line(f), [_line(f), f["material"], []])
         c = [f["name"].strip(), ",".join(h.upper() for h in hexes)]
         if c not in line[2]:
             line[2].append(c)

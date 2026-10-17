@@ -921,13 +921,13 @@
   // Brand -> filament -> that filament's colors (official colors from the
   // catalog, a custom color only if needed). The material sent to the printer
   // and the OrcaSlicer profile follow the filament. CAT.brands[brand] =
-  // [[filament, type, [[color name, hex], ...], bambu id], ...]
+  // [[filament, type, [[color name, hex], ...]], ...]
   var CAT = null, E = null, PROFS = null, VENDORS = null;
   var GENERIC = ['PLA', 'PLA+', 'PETG', 'ABS', 'ASA', 'TPU', 'PA', 'PC', 'PLA-CF', 'PETG-CF', 'PA-CF', 'PVA', 'HIPS'];
   function loadColors() {
     if (CAT) return Promise.resolve(CAT);
     return api('/kx/filament/colors').catch(function () { return {brands: {}}; }).then(function (j) {
-      j.brands.Generic = GENERIC.map(function (t) { return [t, t, [], '']; });
+      j.brands.Generic = GENERIC.map(function (t) { return [t, t, []]; });
       CAT = j; return j;
     });
   }
@@ -948,13 +948,12 @@
   var LINE_WORDS = /^(matte|silk|marble|glow|translucent|sparkle|wood|metal|metallic|galaxy|tough|aero|cf|gf|lw|rcf|esd|dual|satin|neon|luminous|celestial|starlight|temp|shift|uv|glitter|rainbow|gradient|hf|hs|high|speed|rapid|lite|impact|dynamic|pure)$/;
   function words(s) { return s.toLowerCase().replace(/[-_]/g, ' ').split(/\s+/).filter(function (w) { return w; }); }
   function profFor(brand, f) {
-    // -> {key, exact}. Bambu: the Orca profile id is the filament id with an O
-    // in front. Others: the brand's profile with all of the filament's words
-    // and no other line words; else the brand's closest profile of the same
-    // material (Bambu PLA Basic for PLA Lite); else Generic.
+    // -> {key, exact}. The brand's profile with all of the filament's words and
+    // no other line words (Bambu Lab "ASA Aero" -> "Bambu ASA-Aero"); else the
+    // brand's closest profile of the same material (an Orca without a PLA Lite
+    // profile gets Bambu PLA Basic); else Generic.
     if (!PROFS || !f) return {key: '', exact: false};
     var i, p, best = null, bestExact = false, score = 0, b = brand.toLowerCase(), type = String(f[1]).toUpperCase(), fw = words(f[0]);
-    for (i = 0; i < PROFS.length; i++) if (f[3] && PROFS[i].id === 'O' + f[3]) return {key: profKey(PROFS[i]), exact: true};
     for (i = 0; i < PROFS.length; i++) {
       p = PROFS[i];
       var n = p.name.toLowerCase(), same = String(p.type).toUpperCase() === type, sc = 0, exact = false;
@@ -1004,8 +1003,9 @@
         for (i = 0; PROFS && i < PROFS.length; i++) if (profKey(PROFS[i]) === pk) prof = PROFS[i];
         E.brand = (prof && catBrand(prof.vendor)) || catBrand(localStorage.getItem('kxBrand')) || 'Bambu Lab';
         var f = fils(), want = null;
-        for (i = 0; prof && i < f.length; i++) {
-          if ((f[i][3] && prof.id === 'O' + f[i][3]) || (!want && prof.name.toLowerCase().indexOf(f[i][0].toLowerCase()) >= 0)) want = f[i];
+        for (i = 0; prof && !want && i < f.length; i++) {  // the filament whose profile is this one
+          var m = profFor(E.brand, f[i]);
+          if (m.exact && m.key === pk) want = f[i];
         }
         for (i = 0; !want && i < f.length; i++) if (fam(f[i][1]) === fam(E.type)) want = f[i];
         pickFil((want || f[0] || [''])[0]);

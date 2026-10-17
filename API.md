@@ -201,7 +201,7 @@ only paints the GCode actually uses, paint N to slot N.
 |---|---|---|---|
 | GET | `/kx/filament/slots` | Current AMS slot contents + any user profile override | |
 | GET | `/kx/filament/profiles?type=&vendor=` | Curated OrcaSlicer filament profile catalog (system + user-imported) | Optional filters |
-| GET | `/kx/filament/colors` | Filament catalog for the slot editor: `{source, updated, brands: {brand: [[filament, type, [[color name, "RRGGBB"], ...], bambu_id], ...]}}`; `type` is the material sent to the printer, `bambu_id` (e.g. `GFA00`) is the Orca profile id without its `O` and empty for other brands; multi-color filaments list several hex values separated by commas. Built by `tools/build_filament_colors.py` (Bambu Lab from OrcaSlicer, others from SpoolmanDB), gzip when accepted | |
+| GET | `/kx/filament/colors` | Filament catalog for the slot editor: `{source, updated, brands: {brand: [[filament, type, [[color name, "RRGGBB"], ...]], ...]}}`; `type` is the material sent to the printer; multi-color filaments list several hex values separated by commas. Built by `tools/build_filament_colors.py` (Bambu Lab from OrcaSlicer, others from SpoolmanDB), gzip when accepted | |
 | GET | `/kx/filament/profiles/user` | User-imported profiles only (for the settings management list) | |
 | POST | `/kx/filament/profiles/user` | Import profiles from a ZIP or `.json` file(s) (multipart) | Multipart field `file`/`files`/`upload`; ZIP entries or bare `.json`, parsed via `orca_filaments.parse_profile_bytes` |
 | DELETE | `/kx/filament/profiles/user?vendor=&name=` | Delete one user profile (both params) or all (no params) | |
