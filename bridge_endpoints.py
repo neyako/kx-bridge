@@ -766,7 +766,8 @@ class EndpointsMixin:
     async def handle_kx_printer_power_status(self, request):
         """Queries the configured smart plug for its current on/off state.
 
-        Tries to parse a Tasmota-style {"POWER":"ON"/"OFF"} JSON body first,
+        Home Assistant: the plug entity's state, plus {"watts": ...} when a
+        power sensor is configured. Plain URLs: tries to parse a Tasmota-style {"POWER":"ON"/"OFF"} JSON body first,
         falls back to a plain substring search for "ON"/"OFF" in the raw
         response so other switch firmwares with a simpler status endpoint
         still work."""
@@ -777,18 +778,34 @@ class EndpointsMixin:
         ha = _ha_power(br._args)
         if ha:
             base, token, entity = ha
+            sensor = (getattr(br._args, "power_ha_sensor", "") or "").strip()
+
+            async def get_state(session, ent):
+                async with session.get(f"{base}/api/states/{ent}", headers={"Authorization": f"Bearer {token}"},
+                                       timeout=aiohttp.ClientTimeout(total=5)) as resp:
+                    return resp.status, (await resp.json(content_type=None) if resp.status == 200 else None) or {}
+
+            async with aiohttp.ClientSession() as session:
+                jobs = [get_state(session, entity)] + ([get_state(session, sensor)] if sensor else [])
+                plug, *meter = await asyncio.gather(*jobs, return_exceptions=True)
+            if isinstance(plug, Exception):
+                return self._json_cors({"error": f"Home Assistant unreachable: {type(plug).__name__}"}, status=502)
+            status, plug = plug
+            if status != 200:
+                return self._json_cors({"error": f"Home Assistant answered HTTP {status}"}, status=502)
+            state = str(plug.get("state", "")).lower()
+            out = {"state": state if state in ("on", "off") else "unknown"}
+            # A broken sensor only loses the watts, never the switch state. Its
+            # state reads "unavailable" while the plug reboots.
             try:
-                async with aiohttp.ClientSession() as session:
-                    async with session.get(f"{base}/api/states/{entity}",
-                                           headers={"Authorization": f"Bearer {token}"},
-                                           timeout=aiohttp.ClientTimeout(total=5)) as resp:
-                        if resp.status != 200:
-                            return self._json_cors({"error": f"Home Assistant answered HTTP {resp.status}"}, status=502)
-                        data = await resp.json(content_type=None)
-            except Exception as e:
-                return self._json_cors({"error": f"Home Assistant unreachable: {type(e).__name__}"}, status=502)
-            state = str((data or {}).get("state", "")).lower()
-            return self._json_cors({"state": state if state in ("on", "off") else "unknown"})
+                _, m = meter[0]
+                watts = float(m["state"])
+                if (m.get("attributes") or {}).get("unit_of_measurement") == "kW":
+                    watts *= 1000
+                out["watts"] = round(watts, 1)
+            except (IndexError, KeyError, TypeError, ValueError):
+                pass
+            return self._json_cors(out)
         url = getattr(br._args, "power_status_url", "") or ""
         if not url:
             return self._json_cors({"error": "no power_status_url configured"}, status=400)
@@ -2093,6 +2110,7 @@ class EndpointsMixin:
             "power_ha_url":     getattr(self._args, "power_ha_url", "") or "",
             "power_ha_token":   getattr(self._args, "power_ha_token", "") or "",
             "power_ha_entity":  getattr(self._args, "power_ha_entity", "") or "",
+            "power_ha_sensor":  getattr(self._args, "power_ha_sensor", "") or "",
             "default_ams_slot": getattr(self._args, "default_ams_slot", "auto"),
             "auto_leveling":          getattr(self._args, "auto_leveling", 1),
             "vibration_compensation": getattr(self._args, "vibration_compensation", 0),
@@ -2141,7 +2159,7 @@ class EndpointsMixin:
         cfg.set("connection", "power_off_url",    str(data.get("power_off_url",    getattr(self._args, "power_off_url", "")    or "")).strip())
         cfg.set("connection", "power_status_url", str(data.get("power_status_url", getattr(self._args, "power_status_url", "") or "")).strip())
         cfg.set("connection", "power_status_inverted", str(int(bool(data.get("power_status_inverted", getattr(self._args, "power_status_inverted", 0))))))
-        for k in ("power_ha_url", "power_ha_token", "power_ha_entity"):
+        for k in ("power_ha_url", "power_ha_token", "power_ha_entity", "power_ha_sensor"):
             cfg.set("connection", k, str(data.get(k, getattr(self._args, k, "")) or "").strip())
         cfg.set("print",      "default_ams_slot", str(data.get("default_ams_slot", getattr(self._args, "default_ams_slot", "auto"))))
         cfg.set("print",      "auto_leveling",           str(data.get("auto_leveling",           getattr(self._args, "auto_leveling",           1))))

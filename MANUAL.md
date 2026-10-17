@@ -203,6 +203,8 @@ Configure it under **Settings → Printers → Edit**, one of two ways:
 - **Plug entity** — the plug's entity ID, e.g. `switch.kobra_x`.
 - **Long-lived access token** — create one in Home Assistant under your
   profile → **Security → Long-lived access tokens**.
+- **Power sensor** (optional) — the plug's power sensor, e.g.
+  `sensor.kobra_x_power`, if the plug measures power.
 
 **Plain URLs** (Tasmota, Shelly), three URLs the bridge calls with `GET`:
 
@@ -222,7 +224,8 @@ replacing `192.168.x.x` with the smart plug's own IP address (not the
 printer's). When both are filled in, Home Assistant is used.
 
 Once configured, **Control** on the dashboard shows a **Printer power**
-switch with the plug's current state. Turning it off asks for
+switch with the plug's current state, or the printer's live power draw in
+watts when a power sensor is set. Turning it off asks for
 confirmation, since it cuts power to whatever is plugged in, so make sure
 nothing is printing.
 

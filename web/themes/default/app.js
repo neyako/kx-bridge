@@ -20,6 +20,7 @@
   var pollMs = +(localStorage.getItem('kxPollMs') || 2000);
   var view = 'dash';
   var power = {};           // printer id -> "on" | "off" | "unknown" (smart plug)
+  var watts = {};           // printer id -> live watts from the plug's power sensor, if configured
 
   // ── helpers ──────────────────────────────────────────────────────────────
   function $(id) { return document.getElementById(id); }
@@ -424,7 +425,8 @@
     $('cam-light').className = 'ib' + (S.light_on ? ' on' : '');
     var me = currentPrinter() || printers[0], ps = me ? power[me.id] : null;
     show('c-power-row', !!(me && me.has_power_control));
-    setText('c-power-v', ps === 'on' ? 'On' : ps === 'off' ? 'Off' : '');
+    var w = me ? watts[me.id] : null;
+    setHtml('c-power-v', ps === 'on' && w != null ? Math.round(w) + '<small>W</small>' : ps === 'on' ? 'On' : ps === 'off' ? 'Off' : '');
     $('c-power').className = 'tog' + (ps === 'on' ? ' on' : '');
     $('c-power').setAttribute('aria-checked', ps === 'on' ? 'true' : 'false');
     $('move').className = 'move' + (active ? ' locked' : '');
@@ -443,14 +445,16 @@
   function loadPrinters() {
     return api('/kx/printers').then(function (j) {
       printers = j.result || [];
-      printers.forEach(function (p) {
-        if (!p.has_power_control) return;
-        api((p.bridge_url || '') + '/kx/printers/' + encodeURIComponent(p.id) + '/power-status')
-          .then(function (r) { power[p.id] = r.state; renderControl(isActive()); }).catch(function () { power[p.id] = 'unknown'; });
-      });
+      printers.forEach(loadPower);
       renderMenu(); render();
       if (view === 'settings') renderPrinters();
     }).catch(function () {});
+  }
+  function loadPower(p) {
+    if (!p || !p.has_power_control) return;
+    api((p.bridge_url || '') + '/kx/printers/' + encodeURIComponent(p.id) + '/power-status')
+      .then(function (r) { power[p.id] = r.state; watts[p.id] = r.watts; renderControl(isActive()); })
+      .catch(function () { power[p.id] = 'unknown'; watts[p.id] = null; });
   }
   function pollOthers() {
     var cur = currentPrinter();
@@ -1078,9 +1082,9 @@
     }
     return '<div class="form"><div class="grid2">' + f('printer_name', 'Name') + f('printer_ip', 'IP address') + '</div>' +
       '<b class="sub">Smart plug in Home Assistant</b><div class="grid2">' + f('power_ha_url', 'Home Assistant URL', 'http://homeassistant.local:8123') +
-      f('power_ha_entity', 'Plug entity', 'switch.kobra_x') + '</div>' +
       '<label class="fld">Long-lived access token<input class="inp" type="password" data-skey="power_ha_token" value="' + esc(sv('power_ha_token') || '') +
-      '" placeholder="Profile → Security → Long-lived access tokens"></label>' +
+      '" placeholder="Profile → Security"></label>' + f('power_ha_entity', 'Plug entity', 'switch.kobra_x') +
+      f('power_ha_sensor', 'Power sensor (optional)', 'sensor.kobra_x_power') + '</div>' +
       '<b class="sub">Or a plug with plain URLs (Tasmota, Shelly)</b>' +
       f('power_on_url', 'Power-on URL', 'http://plug/cm?cmnd=Power%20on') + f('power_off_url', 'Power-off URL') +
       f('power_status_url', 'Status URL') +
@@ -1353,7 +1357,8 @@
       if (pa === 'off' && !confirm(isActive() ? 'A print is running. Cut the printer\'s power anyway? The print will be lost.' :
           'Turn the printer off?')) return;
       return api((me.bridge_url || '') + '/kx/printers/' + encodeURIComponent(me.id) + '/power', {action: pa}).then(function () {
-        power[me.id] = pa; renderControl(isActive()); toast('Printer turning ' + pa);
+        power[me.id] = pa; watts[me.id] = null; renderControl(isActive()); toast('Printer turning ' + pa);
+        setTimeout(function () { loadPower(me); }, 2000);
       }).catch(fail);
     }
     if (id === 'cam-stop') { cam.wanted = false; camDrop(); return act('/api/camera/stop'); }
@@ -1551,7 +1556,7 @@
     }).then(function () {
       tick++;
       if (tick % 3 === 0) loadEvents();
-      if (tick % 5 === 0) pollOthers();
+      if (tick % 5 === 0) { pollOthers(); loadPower(currentPrinter() || printers[0]); }
       if (tick % 15 === 0) { loadProfiles(); loadHistory(); }
       if (tick % 30 === 0) { loadSpoolman(); loadPrinters(); }
       pollTimer = setTimeout(poll, document.hidden ? 10000 : pollMs);

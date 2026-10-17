@@ -70,6 +70,7 @@ CONFIG_ENV_MAPPING = {
     "POWER_HA_URL":     (CONFIG_SECTION_CONNECTION, "power_ha_url"),
     "POWER_HA_TOKEN":   (CONFIG_SECTION_CONNECTION, "power_ha_token"),
     "POWER_HA_ENTITY":  (CONFIG_SECTION_CONNECTION, "power_ha_entity"),
+    "POWER_HA_SENSOR":  (CONFIG_SECTION_CONNECTION, "power_ha_sensor"),
     "DEFAULT_AMS_SLOT":     (CONFIG_SECTION_PRINT,   "default_ams_slot"),
     "AUTO_LEVELING":            (CONFIG_SECTION_PRINT,   "auto_leveling"),
     "VIBRATION_COMPENSATION":   (CONFIG_SECTION_PRINT,   "vibration_compensation"),
@@ -496,6 +497,7 @@ POWER_STATUS_INVERTED = _safe_int(get("POWER_STATUS_INVERTED", "0"), 0)
 POWER_HA_URL     = get("POWER_HA_URL",     "")
 POWER_HA_TOKEN   = get("POWER_HA_TOKEN",   "")
 POWER_HA_ENTITY  = get("POWER_HA_ENTITY",  "")
+POWER_HA_SENSOR  = get("POWER_HA_SENSOR",  "")
 DEFAULT_AMS_SLOT = get("DEFAULT_AMS_SLOT", "auto")
 AUTO_LEVELING           = _safe_int(get("AUTO_LEVELING",          "1"), 1)
 VIBRATION_COMPENSATION  = _safe_int(get("VIBRATION_COMPENSATION", "0"), 0)

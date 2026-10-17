@@ -196,7 +196,13 @@ async def fake_ha():
     async def states(request):
         if not _authed(request):
             return web.json_response({}, status=401)
-        return web.json_response({"entity_id": request.match_info["entity"], "state": state["state"]})
+        entity = request.match_info["entity"]
+        if entity == "sensor.kobra_x_power":
+            return web.json_response({"entity_id": entity, "state": "0.1824",
+                                      "attributes": {"unit_of_measurement": "kW"}})
+        if entity.startswith("sensor."):
+            return web.json_response({"message": "Entity not found."}, status=404)
+        return web.json_response({"entity_id": entity, "state": state["state"]})
 
     app = web.Application()
     app.router.add_post("/api/services/homeassistant/{svc}", service)
@@ -228,3 +234,14 @@ async def test_home_assistant_rejected_token_is_an_error(fake_ha):
         assert resp.status == 502
         assert "401" in (await resp.json())["error"]
         assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_home_assistant_power_sensor_reports_watts(fake_ha):
+    base, _ = fake_ha
+    ha = dict(power_ha_url=base, power_ha_token="tok", power_ha_entity="switch.kobra_x")
+    async with TestClient(TestServer(build_app(_make_bridge(power_ha_sensor="sensor.kobra_x_power", **ha)))) as c:
+        assert await (await c.get("/kx/printers/1/power-status")).json() == {"state": "off", "watts": 182.4}
+    # a wrong sensor id loses only the watts, not the switch state
+    async with TestClient(TestServer(build_app(_make_bridge(power_ha_sensor="sensor.typo", **ha)))) as c:
+        assert await (await c.get("/kx/printers/1/power-status")).json() == {"state": "off"}

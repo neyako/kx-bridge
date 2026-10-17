@@ -138,7 +138,7 @@ where noted.
 existing config.ini): `printer_ip`, `mqtt_port`, `username`, `password`,
 `mode_id`, `device_id`, `power_on_url`, `power_off_url`,
 `power_status_url`, `power_ha_url`, `power_ha_token`, `power_ha_entity`,
-`default_ams_slot`, `auto_leveling`,
+`power_ha_sensor`, `default_ams_slot`, `auto_leveling`,
 `vibration_compensation`, `camera_on_print`, `web_upload_warning`,
 `print_start_dialog`, `poll_interval`, `verbose_http_log`,
 `printer_name`, `spoolman_server`, `spoolman_sync_rate`,
@@ -247,7 +247,7 @@ how key collisions are avoided without one.
 | POST | `/kx/printers/add` | Add a printer by IP (credentials auto-fetched from the printer) | `{printer_ip, name?}` — triggers a bridge restart |
 | DELETE | `/kx/printers/{pid}` | Remove a printer from config; renumbers remaining `[printer_N]` sections | — triggers a bridge restart |
 | POST | `/kx/printers/{pid}/power` | Toggle an external smart plug (Home Assistant or plain URLs) for a printer | `{"action": "on"|"off"}` |
-| GET | `/kx/printers/{pid}/power-status` | Query the smart plug's current on/off state | |
+| GET | `/kx/printers/{pid}/power-status` | Query the smart plug's current on/off state: `{state, watts?}` | `watts` only with a Home Assistant `power_ha_sensor` |
 
 **Power switch is not the printer's own power state.** With
 `power_ha_url`, `power_ha_token` and `power_ha_entity` set, the bridge
