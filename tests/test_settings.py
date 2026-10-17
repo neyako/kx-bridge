@@ -1,6 +1,7 @@
 """
 Tests für /api/settings — Lesen und Schreiben der Verbindungseinstellungen.
 """
+import configparser
 import json
 import pytest
 import tempfile
@@ -119,3 +120,20 @@ async def test_secrets_are_masked_and_kept_on_save(client):
         content = config_path.read_text()
     assert "power_ha_token = ha-secret" in content and "password = mqtt-secret" in content
     assert "printer_name = Workbench" in content
+
+
+@pytest.mark.asyncio
+async def test_printer_one_plug_override_is_updated(client):
+    """Printer 1 reads its own [printer_1] plug settings before [connection]:
+    a save has to update both, or the old override keeps winning."""
+    c, bridge = client
+    bridge._printer_id = "1"
+    with tempfile.TemporaryDirectory() as tmpdir:
+        config_path = pathlib.Path(tmpdir) / "config.ini"
+        config_path.write_text("[printer_1]\nprinter_ip = 10.0.0.1\npower_ha_entity = switch.old_one\n")
+        bridge._find_config_path = lambda: config_path
+        bridge._restart_bridge = lambda: None
+        assert (await c.post("/api/settings", json={"power_ha_entity": "switch.new_1"})).status == 200
+        cfg = configparser.ConfigParser(interpolation=None)
+        cfg.read(config_path)
+    assert cfg["printer_1"]["power_ha_entity"] == cfg["connection"]["power_ha_entity"] == "switch.new_1"

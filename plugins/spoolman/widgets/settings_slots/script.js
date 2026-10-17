@@ -10,16 +10,14 @@
     saveBtn.textContent = plugin.t('lbl_spoolman_slot_save', 'Save assignment');
 
     // "Test connection" button, injected next to the generic server-URL
-    // field (rendered separately by _renderPluginField as
-    // "s-plug-spoolman-spoolman_server" - see settings_fields() in
-    // plugin.py). This widget's own container sits right after that field
-    // in the same plugin card, so el.previousElementSibling is the field's
-    // .set-row on first render (not true after a re-render if other
-    // widgets get inserted between them, hence the closest-card lookup
-    // instead of relying on DOM order).
+    // field the theme renders from settings_fields() in plugin.py: the old
+    // theme's "s-plug-spoolman-spoolman_server" in a plugin .card, the
+    // default theme's [data-skey="spoolman_server"] in the plugin's settings
+    // sheet. Looked up from the closest card/sheet, not by DOM order (other
+    // widgets may sit between them after a re-render).
     (function(){
-      var card = el.closest ? el.closest('.card') : null;
-      var urlInput = card ? card.querySelector('#s-plug-spoolman-spoolman_server') : null;
+      var card = el.closest ? el.closest('.card, .dlg') : null;
+      var urlInput = card ? card.querySelector('#s-plug-spoolman-spoolman_server, [data-skey="spoolman_server"]') : null;
       if (!urlInput) return;
       // renderPluginsPage() builds every plugin card TWICE per page load -
       // once off-screen to measure its height, once for real (app.js,
@@ -35,6 +33,7 @@
       testRow.style.marginTop = '4px';
       var testBtn = document.createElement('button');
       testBtn.type = 'button';
+      testBtn.className = 'btn';
       testBtn.textContent = plugin.t('lbl_spoolman_test_connection', 'Test connection');
       var testDot = document.createElement('span');
       testDot.textContent = '●';
@@ -67,7 +66,7 @@
       testRow.appendChild(testBtn);
       testRow.appendChild(testDot);
       testRow.appendChild(testLbl);
-      urlInput.closest('.set-row').insertAdjacentElement('afterend', testRow);
+      (urlInput.closest('.set-row, .fld') || urlInput).insertAdjacentElement('afterend', testRow);
     })();
 
     function renderStatus(){

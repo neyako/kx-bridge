@@ -135,7 +135,7 @@ where noted.
 | GET | `/api/log/download` | Download buffered log as plaintext | |
 | GET | `/serve/{filename}` | Internal file server used to hand the printer a URL to fetch gcode from | Not meant for direct browser use |
 
-Secrets (`password`, `power_ha_token` and plugin fields of type `password`)
+Secrets (`password`, `power_ha_token` and plugin fields of type `password`, e.g. the notify webhook URL)
 are never returned: GET and `/kx/plugins` send `••••••••` instead, and
 posting that mask back keeps the stored value.
 

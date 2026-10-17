@@ -173,7 +173,7 @@ class MqttCallbacksMixin:
         project = d.get("project") or {}
         proj_state = project.get("state", "")
         kobra_state = proj_state or d.get("state", "")
-        self._note_print_state(proj_state, project, 0, "")
+        self._note_print_state(kobra_state, project, 0, "")
         if kobra_state:
             self._state["print_state"] = KOBRA_TO_KLIPPER_STATE.get(kobra_state, "standby")
             self._state["kobra_state"] = kobra_state
@@ -280,6 +280,12 @@ class MqttCallbacksMixin:
         new_g, prev_g = self._lifecycle_group(kobra_state), self._lifecycle_group(prev)
         self._event_state = kobra_state
         if not prev or new_g == prev_g:
+            # info/report often announces a pause/failure before print/report
+            # brings the reason: complete that event instead of losing it
+            last = self._events[-1] if self._events else None
+            kind = {"paused": "pause", "failed": "fail"}.get(new_g)
+            if msg and kind and last and last["kind"] == kind and not last.get("code"):
+                last.update(title=msg, code=code or 0)
             return
         fname = (data or {}).get("filename") or self._state.get("filename", "")
         was_active = prev_g in ("printing", "paused")

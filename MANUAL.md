@@ -77,8 +77,9 @@ phone, see [Notifications](#notifications).
 Send from OrcaSlicer, or open **Files** (the folder icon) and click
 **Upload** or drop a `.gcode`/`.bgcode` file on the page. **Uploads** lists
 what the bridge stores, with preview, print time, the colors the file uses
-and its last result. **On printer** lists the files on the printer's own
-storage, where you can delete them.
+and its last result; select one (on a phone, tap it) for **Print**,
+**Download** and **Delete**. **On printer** lists the files on the printer's
+own storage, where you can delete them.
 
 ### Starting a print
 
@@ -87,9 +88,10 @@ storage, where you can delete them.
 - **Filament** — one row per color the file actually prints. Each is
   matched to a loaded slot by material first, then the closest color, using
   each slot only once while free slots remain. Tap a row to pick another
-  slot; slots with the wrong material are disabled. A warning shows when the
-  slot's color differs. Colors that are set up in OrcaSlicer but never
-  printed get no slot.
+  slot; slots with the wrong material are disabled, and **Print** waits until
+  every color has a slot with its material. A warning shows when the slot's
+  color differs. Colors that are set up in OrcaSlicer but never printed get no
+  slot.
 - **Auto-leveling** and **Spaghetti detection** for this print. Spaghetti
   detection uses the printer's camera to pause a print that fails; its default
   is under **Settings → Printing** and also applies to prints OrcaSlicer

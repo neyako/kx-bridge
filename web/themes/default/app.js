@@ -712,20 +712,26 @@
   }
   function renderFileDetail() {
     var f = fileById(F.sel);
-    if (!f) { setHtml('file-detail', ''); return; }
+    setHtml('file-detail', f ? fileDetail(f) : '');
+  }
+  // the side panel on desktop; a sheet on phones, where the panel is hidden
+  function fileDetail(f, sheet) {
     var u = usedOf(f), all = f.fil || [], active = isActive();
     var cols = all.map(function (x) {
       return '<div' + (x.is_used ? '' : ' class="off"') + '><i class="sw" style="background:' + esc(x.color_hex) + '"></i>T' +
         x.slot_index + ' · ' + esc(x.material) + '<span>' + (x.is_used ? 'Used' : 'Not used') + '</span></div>';
     }).join('');
-    setHtml('file-detail', '<div class="fdet"><div class="pv">' + thumbImg(f.thumbnail_b64) + '</div><div class="dn">' + esc(f.filename) + '</div>' +
-      '<dl class="stats num"><div><dt>Time</dt><dd>' + (f.est_print_time_sec ? dur(f.est_print_time_sec) : '–') + '</dd></div>' +
-      '<div><dt>Size</dt><dd>' + bytes(f.size_bytes) + '</dd></div><div><dt>Colors</dt><dd>' +
-      (all.length ? u.length + ' of ' + all.length : '–') + '</dd></div></dl>' +
-      (cols ? '<div class="hd mv"><h2>Colors</h2></div><div class="colrows num">' + cols + '</div>' : '') +
+    var body = (cols ? '<div class="hd mv"><h2>Colors</h2></div><div class="colrows num">' + cols + '</div>' : '') +
       '<div class="dact"><button class="btn primary" data-fprint="' + esc(f.id) + '"' + (active ? ' disabled' : '') + '>' + ic('play') + 'Print</button>' +
       '<a class="ib" href="/kx/files/' + encodeURIComponent(f.id) + '/download" aria-label="Download" title="Download">' + ic('download') + '</a>' +
-      '<button class="ib err" data-fdel="' + esc(f.id) + '" aria-label="Delete" title="Delete">' + ic('trash') + '</button></div></div>');
+      '<button class="ib err" data-fdel="' + esc(f.id) + '" aria-label="Delete" title="Delete">' + ic('trash') + '</button></div>';
+    if (sheet) return dlgHead('<span class="th">' + thumbImg(f.thumbnail_b64) + '</span>', f.filename,
+      (f.est_print_time_sec ? dur(f.est_print_time_sec) + ' · ' : '') + bytes(f.size_bytes) +
+      (all.length ? ' · ' + u.length + ' of ' + all.length + ' colors used' : '')) + body;
+    return '<div class="fdet"><div class="pv">' + thumbImg(f.thumbnail_b64) + '</div><div class="dn">' + esc(f.filename) + '</div>' +
+      '<dl class="stats num"><div><dt>Time</dt><dd>' + (f.est_print_time_sec ? dur(f.est_print_time_sec) : '–') + '</dd></div>' +
+      '<div><dt>Size</dt><dd>' + bytes(f.size_bytes) + '</dd></div><div><dt>Colors</dt><dd>' +
+      (all.length ? u.length + ' of ' + all.length : '–') + '</dd></div></dl>' + body + '</div>';
   }
   function uploadFile(file) {
     if (!/\.(gcode|bgcode)$/i.test(file.name)) return toast('Only .gcode and .bgcode files can be printed', true);
@@ -782,8 +788,8 @@
     var p = profiles[gi];
     return 'Slot ' + (gi + 1) + ' · ' + esc(s.type || '?') + (p && p.name ? '<small>' + esc((p.vendor ? p.vendor + ' ' : '') + p.name) + '</small>' : '');
   }
-  // Greedy match of used paints to loaded slots: best (paint, slot) pairs
-  // first, same material family before color distance, a small bonus for the
+  // Greedy match of used paints to loaded slots of the same material family:
+  // best (paint, slot) pairs first by color distance, a small bonus for the
   // slot with the paint's own index (what OrcaSlicer's filament sync lines
   // up). Each slot serves one paint while free slots remain; only then do
   // paints share a slot.
@@ -792,10 +798,9 @@
     paints.forEach(function (p) {
       if (!p.used) return;
       (S.ams_slots || []).forEach(function (s, i) {
-        if (!usable(s)) return;
+        if (!usable(s) || fam(s.type) !== fam(p.mat)) return;
         var gi = giOf(s, i);
-        pairs.push({p: p.i, gi: gi, score: (fam(s.type) === fam(p.mat) ? 0 : 1000) +
-          cdist(rgb(hex(s.color)), p.rgb) - (gi === p.i ? 60 : 0)});
+        pairs.push({p: p.i, gi: gi, score: cdist(rgb(hex(s.color)), p.rgb) - (gi === p.i ? 60 : 0)});
       });
     });
     pairs.sort(function (a, b) { return a.score - b.score; });
@@ -828,6 +833,7 @@
     if (cdist(rgb(hex(s.color)), p.rgb) > 110) return {c: 'warn', t: 'Different color: this part prints in slot ' + (gi + 1) + '\'s color.'};
     return {c: 'ok'};
   }
+  function printBlocked() { return P.paints.some(function (p) { return p.used && printStatus(p).c === 'err'; }); }
   function renderPrint() {
     var f = P.f, used = P.paints.filter(function (p) { return p.used; }), unused = P.paints.filter(function (p) { return !p.used; });
     var rows = used.map(function (p) {
@@ -875,7 +881,7 @@
       '<div><span class="l"><span>Skip objects<small>Parts of the plate not to print</small></span></span><span class="v tx3">' + skipTxt +
       '</span><button class="ib" data-pskip aria-label="Choose objects">' + ic(P.skipOpen ? 'up' : 'chev-r') + '</button></div></div>' + skipList +
       '<div class="plugbox" id="pd-plug"></div>' +
-      '<div class="foot"><button class="btn ghost" data-close>Cancel</button><button class="btn primary grow" data-pgo>' + ic('play') + 'Print</button></div>';
+      '<div class="foot"><button class="btn ghost" data-close>Cancel</button><button class="btn primary grow" data-pgo' + (printBlocked() ? ' disabled' : '') + '>' + ic('play') + 'Print</button></div>';
     var pd = $('pd'), plug = $('pd-plug');
     // keep the plugin host (and whatever plugins rendered into it) across re-renders
     if (plug) plug.parentNode.removeChild(plug);
@@ -883,16 +889,17 @@
     if (plug) { var ph = $('pd-plug'); ph.parentNode.replaceChild(plug, ph); }
   }
   function printGo() {
-    var f = P.f;
+    var d = P, f = d.f;
+    if (printBlocked()) return toast('Load a matching material for every color first', true);
     if (f.web_unverified && S.web_upload_warning !== 0 &&
         !confirm(f.filename + ' was uploaded in the browser, not sent by OrcaSlicer. Print it anyway?')) return;
-    var assignments = P.paints.map(function (p) {
+    var assignments = d.paints.map(function (p) {
       var c = p.rgb;
-      return {paint_index: p.i, slot_index: p.used && P.map[p.i] != null ? P.map[p.i] : -1, is_used: p.used,
+      return {paint_index: p.i, slot_index: p.used && d.map[p.i] != null ? d.map[p.i] : -1, is_used: p.used,
               paint_color: [c[0], c[1], c[2], 255], material: p.mat, color_hex: p.hex};
     });
     var cancelled = null;
-    var ctx = {assignments: assignments, excludedObjects: P.skip.slice(), autoLeveling: P.al ? 1 : 0, amsSlots: slotsForPlugins(),
+    var ctx = {assignments: assignments, excludedObjects: d.skip.slice(), autoLeveling: d.al ? 1 : 0, amsSlots: slotsForPlugins(),
                storeFileId: f.id, storeFilename: f.filename, mode: 'store', extra: {},
                cancel: function (r) { cancelled = r || 'cancelled by plugin'; }};
     var pending = KX._emit('print:before-start', ctx);
@@ -901,9 +908,10 @@
       Promise.all(pending.map(function (p) { return p.then(null, function (e) { console.warn('[KX] print:before-start failed', e); }); })),
       new Promise(function (res) { setTimeout(res, 3000); })]) : Promise.resolve();
     gate.then(function () {
+      if (P !== d) return;  // the dialog was closed while plugins ran
       if (cancelled) return toast('Print not started: ' + cancelled, true);
-      var body = {file_id: f.id, filament_assignments: P.paints.length ? assignments : null,
-                  excluded_objects: ctx.excludedObjects, auto_leveling: ctx.autoLeveling, ai_detect: P.ai ? 1 : 0};
+      var body = {file_id: f.id, filament_assignments: d.paints.length ? assignments : null,
+                  excluded_objects: ctx.excludedObjects, auto_leveling: ctx.autoLeveling, ai_detect: d.ai ? 1 : 0};
       for (var k in ctx.extra) if (ctx.extra.hasOwnProperty(k)) body[k] = ctx.extra[k];
       var verify = f.web_unverified ? api('/kx/files/' + encodeURIComponent(f.id) + '/verify', {}) : Promise.resolve();
       verify.then(function () { return api('/kx/print', body); }).then(function () {
@@ -940,7 +948,7 @@
         return '<button data-kobj="' + i + '"' + (isDone ? ' class="done" disabled' : '') + '><span class="n">' + (i + 1) + '</span>' + esc(n) +
           (isDone ? '<span class="tx3" style="margin-left:auto">Skipped</span>' : '<i class="box' + (on ? ' on' : '') + '">' + (on ? ic('check') : '') + '</i>') + '</button>';
       }).join('') + '</div>';
-    $('sk').innerHTML = dlgHead('', 'Skip objects', esc(S.filename || '') + (S.curr_layer ? ' · layer ' + S.curr_layer : '')) + body +
+    $('sk').innerHTML = dlgHead('', 'Skip objects', esc(S.filename || '') + (S.curr_layer ? ' · layer ' + esc(S.curr_layer) : '')) + body +
       '<div class="foot"><button class="btn ghost" data-close>Cancel</button><button class="btn dangerfill grow" data-kgo' +
       (K.sel.length ? '' : ' disabled') + '>Skip ' + K.sel.length + ' object' + (K.sel.length === 1 ? '' : 's') + '</button></div>';
     K.names = names;
@@ -1036,8 +1044,14 @@
           var m = profFor(E.brand, f[i]);
           if (m.exact && m.key === pk) want = f[i];
         }
-        for (i = 0; !want && i < f.length; i++) if (fam(f[i][1]) === fam(E.type)) want = f[i];
-        pickFil((want || f[0] || [''])[0]);
+        var T = String(E.type).toUpperCase();
+        for (i = 0; !want && i < f.length; i++) if (f[i][1].toUpperCase() === T) want = f[i];
+        if (!want) {  // the brand has no filament of the slot's material: keep the material
+          E.brand = 'Generic'; f = fils();
+          for (i = 0; !want && i < f.length; i++) if (f[i][1].toUpperCase() === T) want = f[i];
+          if (!want) f.push(want = [E.type, E.type, []]);
+        }
+        pickFil(want[0]);
         if (pk && pk !== E.prof) { E.prof = pk; E.profAuto = false; }  // keep a profile the user chose before
         if (!E.cname && f.length) E.custom = true;  // the slot's color isn't one of the filament's colors
         E.ready = true;
@@ -1130,15 +1144,22 @@
     loadPrinters();
     loadPlugins();
     api('/api/settings').then(function (d) { SET.orig = d; SET.edit = {}; renderSettings(); updSavebar(); }).catch(fail);
-    api('/kx/filament/profiles/user').then(function (j) {
-      var n = (j.result || []).length;
-      setText('prof-count', n ? n + ' imported · offered when picking a slot\'s profile' : 'None yet. Import from OrcaSlicer\'s user filament folder.');
-    }).catch(function () {});
+    loadProfCount();
     api('/kx/filament/visible_vendors').then(function (j) {
       VENDORS = j.result || [];
       setText('vendors-sum', VENDORS.length ? VENDORS.join(', ') : 'All brands');
     }).catch(function () {});
     setText('ver-t', 'Version ' + (S.version || ''));
+    checkUpdate();
+  }
+  // the parts below refresh on their own so unsaved settings edits survive
+  function loadProfCount() {
+    api('/kx/filament/profiles/user').then(function (j) {
+      var n = (j.result || []).length;
+      setText('prof-count', n ? n + ' imported · offered when picking a slot\'s profile' : 'None yet. Import from OrcaSlicer\'s user filament folder.');
+    }).catch(function () {});
+  }
+  function checkUpdate() {
     api('/api/update/check').then(function (u) {
       setText('ver-t', 'Version ' + (u.current || S.version || ''));
       $('ver-s').className = u.update_available ? 'warn' : 'ok';
@@ -1217,7 +1238,7 @@
       // [key, label, password, placeholder]
       var chans = [['ntfy', 'ntfy', 'Push to your phone with the ntfy app', [['notify_ntfy_server', 'Server', 0, 'https://ntfy.sh'], ['notify_ntfy_topic', 'Topic', 0, 'a hard-to-guess name'], ['notify_ntfy_token', 'Access token (optional)', 1]]],
                    ['telegram', 'Telegram', 'Message from your bot', [['notify_telegram_token', 'Bot token', 1, 'from @BotFather'], ['notify_telegram_chat', 'Chat ID', 0, '123456789']]],
-                   ['webhook', 'Webhook', 'POST JSON to any URL (Home Assistant, Discord, n8n)', [['notify_webhook_url', 'URL', 0, 'https://']]]];
+                   ['webhook', 'Webhook', 'POST JSON to any URL (Home Assistant, Discord, n8n)', [['notify_webhook_url', 'URL', 1, 'https://']]]];
       h = '<div class="stack">' + chans.map(function (c) {
         var en = +sv('notify_' + c[0] + '_enabled');
         return '<div class="chan2"><div class="t"><b>' + c[1] + '</b><span class="tx3">' + c[2] + '</span><button class="tog' + (en ? ' on' : '') +
@@ -1336,7 +1357,7 @@
     var list = [].slice.call(files), added = 0;
     (function next() {
       var f = list.shift();
-      if (!f) { toast(added + ' profile' + (added === 1 ? '' : 's') + ' imported'); PROFS = null; loadSettings(); return; }
+      if (!f) { toast(added + ' profile' + (added === 1 ? '' : 's') + ' imported'); PROFS = null; loadProfCount(); return; }
       var fd = new FormData(); fd.append('file', f);
       fetch('/kx/filament/profiles/user', {method: 'POST', body: fd}).then(function (r) { return r.json(); })
         .then(function (d) { added += d.added || 0; }).catch(fail).then(next);
@@ -1496,7 +1517,7 @@
     if ((a = t.getAttribute('data-fprint'))) return openPrintById(a);
     if ((a = t.getAttribute('data-fdel'))) {
       var df = fileById(a);
-      if (df && confirm('Delete ' + df.filename + ' from the bridge?')) api('/kx/files/' + encodeURIComponent(a), undefined, 'DELETE').then(function () { F.sel = null; loadStore(); }).catch(fail);
+      if (df && confirm('Delete ' + df.filename + ' from the bridge?')) api('/kx/files/' + encodeURIComponent(a), undefined, 'DELETE').then(function () { F.sel = null; closeDlg(); loadStore(); }).catch(fail);
       return;
     }
     if ((a = t.getAttribute('data-pdel'))) {
@@ -1504,7 +1525,7 @@
       return;
     }
     if ((a = t.getAttribute('data-file'))) {
-      if (window.innerWidth <= 1100) return openPrintById(a);
+      if (window.innerWidth <= 1100) { var sf = fileById(a); if (sf) openDlg(fileDetail(sf, true), 'narrow'); return; }
       F.sel = a; return renderFiles();
     }
 
@@ -1604,7 +1625,7 @@
       var pp = a.split('\u0001');
       if (!pp[0] || !pp[1]) return;  // without both the endpoint deletes every imported profile
       return api('/kx/filament/profiles/user?vendor=' + encodeURIComponent(pp[0]) + '&name=' + encodeURIComponent(pp[1]), undefined, 'DELETE')
-        .then(function () { PROFS = null; openProfiles(); loadSettings(); }).catch(fail);
+        .then(function () { PROFS = null; openProfiles(); loadProfCount(); }).catch(fail);
     }
     if (id === 'logs-btn') return openLogs();
     if ((a = t.getAttribute('data-lvl'))) return setLogLevel(a);
@@ -1614,7 +1635,7 @@
         if (confirm('Install the update and restart the bridge?')) api('/api/update/apply', {}).then(function () {
           toast('Updating…', false, true); setTimeout(function () { location.reload(); }, 15000);
         }).catch(fail);
-      } else loadSettings();
+      } else checkUpdate();
       return;
     }
     if (id === 'save-go') return saveSettings();

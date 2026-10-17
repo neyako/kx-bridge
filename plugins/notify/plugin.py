@@ -164,7 +164,7 @@ class NotifyPlugin(ServicePlugin):
             field("telegram_token", "password", ""),
             field("telegram_chat", "string", ""),
             field("webhook_enabled", "bool", 0),
-            field("webhook_url", "url", ""),
+            field("webhook_url", "password", ""),  # a Discord-style URL is the credential
             field("on_finish", "bool", 1),
             field("on_fail", "bool", 1),
             field("on_pause", "bool", 1),

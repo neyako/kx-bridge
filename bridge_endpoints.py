@@ -1014,7 +1014,7 @@ class EndpointsMixin:
         log.info(f"Upload successful: {result}")
 
         # Start the print with the full payload (incl. serve URL + md5 + size)
-        serve_url = f"http://{request.host}/serve/{remote_filename}"
+        serve_url = self._serve_url(remote_filename, request.host)
 
         # print=true in the multipart form (Moonraker) or query string -> start print
         # print=false or missing -> upload only
@@ -2235,13 +2235,14 @@ class EndpointsMixin:
         cfg.set("connection", "mode_id",    str(data.get("mode_id",    self._args.mode_id   or "")))
         cfg.set("connection", "device_id",  str(data.get("device_id",  self._args.device_id or "")))
         # The smart plug belongs to this printer: printer 2+ keep it in their own
-        # [printer_N] section (only printer 1 reads the global [connection] one)
+        # [printer_N] section; printer 1 reads [printer_1] first, then [connection]
         psec = f"printer_{getattr(self, '_printer_id', '1')}"
-        plug = psec if psec != "printer_1" and cfg.has_section(psec) else "connection"
-        for k in ("power_on_url", "power_off_url", "power_status_url",
-                  "power_ha_url", "power_ha_token", "power_ha_entity", "power_ha_sensor"):
-            cfg.set(plug, k, str(data.get(k, getattr(self._args, k, "")) or "").strip())
-        cfg.set(plug, "power_status_inverted", str(int(bool(data.get("power_status_inverted", getattr(self._args, "power_status_inverted", 0))))))
+        own = cfg.has_section(psec)
+        for plug in [psec] if own and psec != "printer_1" else ["connection"] + [psec] * own:
+            for k in ("power_on_url", "power_off_url", "power_status_url",
+                      "power_ha_url", "power_ha_token", "power_ha_entity", "power_ha_sensor"):
+                cfg.set(plug, k, str(data.get(k, getattr(self._args, k, "")) or "").strip())
+            cfg.set(plug, "power_status_inverted", str(int(bool(data.get("power_status_inverted", getattr(self._args, "power_status_inverted", 0))))))
         cfg.set("print",      "default_ams_slot", str(data.get("default_ams_slot", getattr(self._args, "default_ams_slot", "auto"))))
         cfg.set("print",      "auto_leveling",           str(data.get("auto_leveling",           getattr(self._args, "auto_leveling",           1))))
         cfg.set("print",      "vibration_compensation",  str(int(bool(data.get("vibration_compensation", getattr(self._args, "vibration_compensation", 0))))))

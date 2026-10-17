@@ -82,7 +82,17 @@ async def test_spaghetti_detection_default_and_per_print(client):
 @pytest.mark.asyncio
 async def test_first_print_after_an_idle_start_is_announced(client):
     c, bridge = client
-    bridge._note_print_state("free", {})        # bridge started while the printer was idle
+    bridge._on_info({"data": {"state": "free"}})  # bridge started while the printer was idle
     _report(bridge, "printing")
     events = (await (await c.get("/kx/events")).json())["result"]
     assert [e["kind"] for e in events] == ["start"]
+
+
+@pytest.mark.asyncio
+async def test_a_reason_reported_after_the_state_completes_its_event(client):
+    c, bridge = client
+    _report(bridge, "printing")
+    bridge._on_info({"data": {"project": {"state": "paused"}}})  # info/report first, no reason
+    _report(bridge, "paused", msg="Filament runout", code=10203)
+    events = (await (await c.get("/kx/events")).json())["result"]
+    assert [(e["kind"], e["title"], e["code"]) for e in events] == [("pause", "Filament runout", 10203)]
