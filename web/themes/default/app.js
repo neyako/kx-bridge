@@ -784,7 +784,7 @@
       return {i: +x.slot_index, hex: x.color_hex || '#FFFFFF', rgb: rgb(x.color_hex), mat: x.material || 'PLA', used: x.is_used !== false};
     });
     P = {f: f, paints: paints, map: autoMap(paints), open: null, al: S.auto_leveling === undefined ? true : !!S.auto_leveling,
-         skip: [], objs: null, skipOpen: false};
+         ai: S.ai_detection === undefined ? true : !!S.ai_detection, skip: [], objs: null, skipOpen: false};
     openDlg('<div id="pd"></div>', '', function () { KX._emit('dialog:closed', {dialog: 'filament'}); P = null; });
     renderPrint();
     var ctx = {amsSlots: slotsForPlugins(), channels: f.fil, storeFileId: f.id, storeFilename: f.filename, mode: 'store'};
@@ -842,6 +842,7 @@
       '<div class="map num">' + rows + '</div>' + note +
       '<div class="hd"><h2>Options</h2></div><div class="rows">' +
       '<div><span class="l">Auto-leveling before print</span><button class="tog' + (P.al ? ' on' : '') + '" data-pal role="switch"></button></div>' +
+      '<div><span class="l"><span>Spaghetti detection<small>The printer\'s camera pauses the print</small></span></span><button class="tog' + (P.ai ? ' on' : '') + '" data-pai role="switch"></button></div>' +
       '<div><span class="l"><span>Skip objects<small>Parts of the plate not to print</small></span></span><span class="v tx3">' + skipTxt +
       '</span><button class="ib" data-pskip aria-label="Choose objects">' + ic(P.skipOpen ? 'up' : 'chev-r') + '</button></div></div>' + skipList +
       '<div class="plugbox" id="pd-plug"></div>' +
@@ -873,7 +874,7 @@
     gate.then(function () {
       if (cancelled) return toast('Print not started: ' + cancelled, true);
       var body = {file_id: f.id, filament_assignments: P.paints.length ? assignments : null,
-                  excluded_objects: ctx.excludedObjects, auto_leveling: ctx.autoLeveling};
+                  excluded_objects: ctx.excludedObjects, auto_leveling: ctx.autoLeveling, ai_detect: P.ai ? 1 : 0};
       for (var k in ctx.extra) if (ctx.extra.hasOwnProperty(k)) body[k] = ctx.extra[k];
       var verify = f.web_unverified ? api('/kx/files/' + encodeURIComponent(f.id) + '/verify', {}) : Promise.resolve();
       verify.then(function () { return api('/kx/print', body); }).then(function () {
@@ -1388,6 +1389,7 @@
     if ((a = t.getAttribute('data-opt'))) { var o = a.split(':'); P.map[+o[0]] = +o[1]; P.open = null; return renderPrint(); }
     if (t.hasAttribute('data-preset')) { P.map = autoMap(P.paints); P.open = null; return renderPrint(); }
     if (t.hasAttribute('data-pal')) { P.al = !P.al; return renderPrint(); }
+    if (t.hasAttribute('data-pai')) { P.ai = !P.ai; return renderPrint(); }
     if (t.hasAttribute('data-pskip')) {
       P.skipOpen = !P.skipOpen; renderPrint();
       if (P.skipOpen && P.objs === null) {

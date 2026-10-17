@@ -1423,6 +1423,8 @@ def main():
     parser.add_argument("--default-ams-slot",default=env_loader.DEFAULT_AMS_SLOT)
     parser.add_argument("--auto-leveling",           type=int, default=env_loader.AUTO_LEVELING)
     parser.add_argument("--vibration-compensation",  type=int, default=env_loader.VIBRATION_COMPENSATION)
+    parser.add_argument("--ai-detection",            type=int, default=getattr(env_loader, "AI_DETECTION", 1),
+                        help="Turn on the printer's camera spaghetti detection for each print")
     parser.add_argument("--camera-on-print",         type=int, default=env_loader.CAMERA_ON_PRINT)
     parser.add_argument("--web-upload-warning", type=int, default=env_loader.WEB_UPLOAD_WARNING)
     parser.add_argument("--delete-printer-file-after-print", type=int,

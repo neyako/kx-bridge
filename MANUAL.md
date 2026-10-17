@@ -90,7 +90,10 @@ storage, where you can delete them.
   slot; slots with the wrong material are disabled. A warning shows when the
   slot's color differs. Colors that are set up in OrcaSlicer but never
   printed get no slot.
-- **Auto-leveling** for this print.
+- **Auto-leveling** and **Spaghetti detection** for this print. Spaghetti
+  detection uses the printer's camera to pause a print that fails; its default
+  is under **Settings → Printing** and also applies to prints OrcaSlicer
+  starts.
 - **Skip objects** — choose parts of the plate not to print.
 - Plugin sections, e.g. Spoolman's spool per slot.
 
@@ -237,7 +240,8 @@ nothing is printing.
 
 - **Printers** — add, edit (name, IP, smart plug) and remove printers.
 - **Printing** — open the print dialog for new uploads, single-color
-  default slot, auto-leveling, vibration compensation, camera on at print
+  default slot, auto-leveling, vibration compensation, spaghetti detection,
+  camera on at print
   start, delete the file from the printer after a successful print, and the
   browser-upload warning.
 - **Filament** — OrcaSlicer profile import, visible brands and dryer

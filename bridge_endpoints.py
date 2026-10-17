@@ -883,6 +883,7 @@ class EndpointsMixin:
             ams_box_mapping=ams_box_mapping,
             auto_leveling=auto_leveling,
             excluded_objects=excluded_objects,
+            ai_detect=int(bool(body.get("ai_detect", getattr(self._args, "ai_detection", 1)))),
         )
         self._reset_skip_state(excluded_objects)
 
@@ -1114,9 +1115,12 @@ class EndpointsMixin:
     def _build_print_payload(self, filename: str, url: str, md5: str, filesize: int,
                              ams_box_mapping: list, auto_leveling: int,
                              excluded_objects: list | None = None,
-                             ai_type: int = 1, timelapse_type: int = 64) -> dict:
+                             ai_type: int = 1, timelapse_type: int = 64,
+                             ai_detect: int | None = None) -> dict:
         """Builds the complete print/start MQTT payload. Single source for all
         three print start paths (upload, KX store, Moonraker API)."""
+        if ai_detect is None:
+            ai_detect = int(bool(getattr(self._args, "ai_detection", 1)))
         return {
             "taskid":       "-1",
             "url":          url,
@@ -1135,7 +1139,9 @@ class EndpointsMixin:
                 "vibration_compensation": getattr(self._args, "vibration_compensation", 0),
                 "flow_calibration":       0,
                 "dry_mode":               0,
-                "ai_settings":   {"status": 0, "count": 0, "type": ai_type},
+                # status 1 = the printer's camera spaghetti detection (Anycubic Slicer's
+                # "AI detection" box); the printer reports it back as spaghetti_detection
+                "ai_settings":   {"status": ai_detect, "count": 0, "type": ai_type},
                 "timelapse":     {"status": 0, "count": 0, "type": timelapse_type},
                 "drying_settings": {"status": 0, "target_temp": 0, "duration": 0, "remain_time": 0},
                 "model_objects_skip_parts": excluded_objects or [],
@@ -1985,6 +1991,7 @@ class EndpointsMixin:
             "print_speed_mode": s["print_speed_mode"],
             "auto_leveling":          getattr(self._args, "auto_leveling", 1),
             "vibration_compensation": getattr(self._args, "vibration_compensation", 0),
+            "ai_detection":           getattr(self._args, "ai_detection", 1),
             "camera_on_print":        getattr(self._args, "camera_on_print", 0),
             "web_upload_warning":     getattr(self._args, "web_upload_warning", 1),
             "light_on":               s["light_on"],
@@ -2168,6 +2175,7 @@ class EndpointsMixin:
             "default_ams_slot": getattr(self._args, "default_ams_slot", "auto"),
             "auto_leveling":          getattr(self._args, "auto_leveling", 1),
             "vibration_compensation": getattr(self._args, "vibration_compensation", 0),
+            "ai_detection":           getattr(self._args, "ai_detection", 1),
             "camera_on_print":        getattr(self._args, "camera_on_print", 0),
             "web_upload_warning":     getattr(self._args, "web_upload_warning", 1),
             "delete_printer_file_after_print": getattr(self._args, "delete_printer_file_after_print", 0),
@@ -2218,6 +2226,7 @@ class EndpointsMixin:
         cfg.set("print",      "default_ams_slot", str(data.get("default_ams_slot", getattr(self._args, "default_ams_slot", "auto"))))
         cfg.set("print",      "auto_leveling",           str(data.get("auto_leveling",           getattr(self._args, "auto_leveling",           1))))
         cfg.set("print",      "vibration_compensation",  str(int(bool(data.get("vibration_compensation", getattr(self._args, "vibration_compensation", 0))))))
+        cfg.set("print",      "ai_detection",            str(int(bool(data.get("ai_detection", getattr(self._args, "ai_detection", 1))))))
         cfg.set("print",      "camera_on_print",         str(int(bool(data.get("camera_on_print",        getattr(self._args, "camera_on_print",        0))))))
         cfg.set("print",      "web_upload_warning", str(int(bool(data.get("web_upload_warning", getattr(self._args, "web_upload_warning", 1))))))
         cfg.set("print",      "delete_printer_file_after_print", str(int(bool(data.get("delete_printer_file_after_print", getattr(self._args, "delete_printer_file_after_print", 0))))))

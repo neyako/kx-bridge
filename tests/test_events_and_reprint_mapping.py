@@ -58,3 +58,17 @@ async def test_reprint_maps_only_used_paints(client):
     # unused slots 1 and 3 are never referenced; slot 1's position is a placeholder
     assert {e["ams_index"] for e in mapping} == {0, 2}
     assert len(mapping) == 3
+
+
+@pytest.mark.asyncio
+async def test_spaghetti_detection_default_and_per_print(client):
+    c, bridge = client
+    bridge._store.save_file(file_id="f1", filename="dragon.gcode", data=b"G28\n")
+
+    def ai_status():
+        return bridge.client.publish.call_args_list[-1].args[2]["task_settings"]["ai_settings"]["status"]
+
+    await c.post("/kx/print", data=json.dumps({"file_id": "f1"}))
+    assert ai_status() == 1                       # the setting defaults to on
+    await c.post("/kx/print", data=json.dumps({"file_id": "f1", "ai_detect": 0}))
+    assert ai_status() == 0                       # the print dialog can turn it off

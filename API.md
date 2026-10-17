@@ -140,7 +140,7 @@ existing config.ini): `printer_ip`, `mqtt_port`, `username`, `password`,
 `mode_id`, `device_id`, `power_on_url`, `power_off_url`,
 `power_status_url`, `power_ha_url`, `power_ha_token`, `power_ha_entity`,
 `power_ha_sensor`, `default_ams_slot`, `auto_leveling`,
-`vibration_compensation`, `camera_on_print`, `web_upload_warning`,
+`vibration_compensation`, `ai_detection`, `camera_on_print`, `web_upload_warning`,
 `print_start_dialog`, `poll_interval`, `verbose_http_log`,
 `printer_name`, `spoolman_server`, `spoolman_sync_rate`,
 `ace_dry_presets`.
@@ -181,7 +181,7 @@ Slicer Next, bypassing the bridge).
 
 | Method | Path | Purpose | Body |
 |---|---|---|---|
-| POST | `/kx/print` | Start a print from a stored GCode-store file | `{file_id, filament_assignments?, excluded_objects?, auto_leveling?}` |
+| POST | `/kx/print` | Start a print from a stored GCode-store file | `{file_id, filament_assignments?, excluded_objects?, auto_leveling?, ai_detect?}` (`ai_detect` defaults to the `ai_detection` setting) |
 
 `filament_assignments` is `[{slot_index, material, color_hex}, ...]`; if
 omitted, the file's filaments are auto-mapped like an OrcaSlicer upload print:

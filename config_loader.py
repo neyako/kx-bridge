@@ -74,6 +74,7 @@ CONFIG_ENV_MAPPING = {
     "DEFAULT_AMS_SLOT":     (CONFIG_SECTION_PRINT,   "default_ams_slot"),
     "AUTO_LEVELING":            (CONFIG_SECTION_PRINT,   "auto_leveling"),
     "VIBRATION_COMPENSATION":   (CONFIG_SECTION_PRINT,   "vibration_compensation"),
+    "AI_DETECTION":             (CONFIG_SECTION_PRINT,   "ai_detection"),
     "CAMERA_ON_PRINT":          (CONFIG_SECTION_PRINT,   "camera_on_print"),
     "WEB_UPLOAD_WARNING":   (CONFIG_SECTION_PRINT,   "web_upload_warning"),
     "DELETE_PRINTER_FILE_AFTER_PRINT": (CONFIG_SECTION_PRINT, "delete_printer_file_after_print"),
@@ -142,6 +143,7 @@ def migrate_env_to_config(env_path: pathlib.Path, config_path: pathlib.Path):
         "default_ams_slot": env_vals.get("DEFAULT_AMS_SLOT", "auto"),
         "auto_leveling":          env_vals.get("AUTO_LEVELING",           "1"),
         "vibration_compensation": env_vals.get("VIBRATION_COMPENSATION",  "0"),
+        "ai_detection":           env_vals.get("AI_DETECTION",            "1"),
         "camera_on_print":        env_vals.get("CAMERA_ON_PRINT",         "0"),
         "web_upload_warning": env_vals.get("WEB_UPLOAD_WARNING", "1"),
     }
@@ -501,6 +503,7 @@ POWER_HA_SENSOR  = get("POWER_HA_SENSOR",  "")
 DEFAULT_AMS_SLOT = get("DEFAULT_AMS_SLOT", "auto")
 AUTO_LEVELING           = _safe_int(get("AUTO_LEVELING",          "1"), 1)
 VIBRATION_COMPENSATION  = _safe_int(get("VIBRATION_COMPENSATION", "0"), 0)
+AI_DETECTION            = _safe_int(get("AI_DETECTION",           "1"), 1)
 CAMERA_ON_PRINT         = _safe_int(get("CAMERA_ON_PRINT",        "0"), 0)
 WEB_UPLOAD_WARNING = _safe_int(get("WEB_UPLOAD_WARNING", "1"), 1)
 DELETE_PRINTER_FILE_AFTER_PRINT = _safe_int(get("DELETE_PRINTER_FILE_AFTER_PRINT", "0"), 0)
