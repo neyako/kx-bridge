@@ -23,6 +23,8 @@ from pathlib import Path
 
 from aiohttp import web
 
+from bridge_plugin_schema import SECRET_MASK
+
 log = logging.getLogger("bridge")
 
 # Only "de", "en", "zh-cn" etc. - same shape the core web/translations/*.json
@@ -63,6 +65,9 @@ class PluginEndpointsMixin:
                 if not lp.settings_errors:
                     summary["fields"] = instance.settings_fields()
                     summary["values"] = instance.settings_schema()
+                    for f in summary["fields"]:  # secrets stay on the bridge
+                        if f.get("type") == "password" and summary["values"].get(f.get("key")):
+                            summary["values"][f["key"]] = SECRET_MASK
                 summary["widgets"] = self._resolve_widgets(lp, instance.settings_widgets())
             except Exception as e:
                 log.warning("Plugin %s: failed to read settings schema: %s", lp.id, e)

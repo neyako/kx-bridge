@@ -12,6 +12,7 @@ Licensed under GPLv3 — see LICENSE in the project root. See NOTICE.md.
 """
 
 import re
+import math
 import base64
 import logging
 
@@ -43,7 +44,7 @@ def _parse_gcode_estimated_time(data: bytes) -> int:
     return secs
 
 
-_FLUSH_BLOCK = re.compile(rb"^; FLUSH_START\r?$(.*?)^; FLUSH_END", re.M | re.S)
+_MAX_SWAP_S = 3600.0  # a block claiming more than an hour is not a real swap: ignored
 
 
 def _parse_swap_times(data: bytes) -> list[list]:
@@ -54,13 +55,22 @@ def _parse_swap_times(data: bytes) -> list[list]:
     ';;; ' comment lines: cutting, purging (G1 E... F...) and dwells
     (M400 P<ms>). Anycubic's slicer counts them, stock OrcaSlicer skips them,
     so its estimate misses about a minute per swap. layer = how many
-    ;LAYER_CHANGE markers come before the swap (0 = start G-code)."""
+    ;LAYER_CHANGE markers come before the swap (0 = start G-code).
+    Linear in the file size (one pass of find()), and malformed numbers
+    (".", "1e309", "nan") never raise: a block that doesn't add up to a
+    finite time under an hour is skipped."""
     out, layer, pos = [], 0, 0
-    for m in _FLUSH_BLOCK.finditer(data):
-        layer += data.count(b"\n;LAYER_CHANGE", pos, m.start())
-        pos = m.end()
+    while True:
+        start = data.find(b"; FLUSH_START", pos)
+        if start < 0:
+            break
+        end = data.find(b"; FLUSH_END", start)
+        if end < 0:
+            break
+        layer += data.count(b"\n;LAYER_CHANGE", pos, start)
+        pos = end
         secs, v_lim, x, z = 0.0, 1e9, None, None
-        for raw in m.group(1).split(b"\n"):
+        for raw in data[start:end].split(b"\n"):
             if not raw.startswith(b";;; "):
                 continue
             words = raw[4:].split(b";")[0].decode("ascii", "ignore").split()
@@ -82,9 +92,10 @@ def _parse_swap_times(data: bytes) -> list[list]:
                     if "Z" in a:
                         d, z = max(d, abs(a["Z"] - z) if z is not None else 0.6), a["Z"]
                     secs += d / min(a["F"] / 60, v_lim)
-            except (ValueError, ZeroDivisionError):
+            except (ValueError, ZeroDivisionError, OverflowError):
                 continue
-        out.append([layer, round(secs, 1)])
+        if math.isfinite(secs) and 0 <= secs <= _MAX_SWAP_S:
+            out.append([layer, round(secs, 1)])
     return out
 
 
@@ -96,7 +107,11 @@ def _parse_swap_allowance(data: bytes) -> float:
     total = 0.0
     for key in ("machine_load_filament_time", "machine_unload_filament_time", "machine_tool_change_time"):
         m = re.search(rf"^;\s*{key}\s*=\s*([0-9.]+)", tail, re.M)
-        total += float(m.group(1)) if m else 0.0
+        try:
+            v = float(m.group(1)) if m else 0.0
+        except ValueError:  # e.g. a bare "."
+            v = 0.0
+        total += v if math.isfinite(v) and 0 <= v <= _MAX_SWAP_S else 0.0
     return total
 
 

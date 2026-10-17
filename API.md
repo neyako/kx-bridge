@@ -135,6 +135,10 @@ where noted.
 | GET | `/api/log/download` | Download buffered log as plaintext | |
 | GET | `/serve/{filename}` | Internal file server used to hand the printer a URL to fetch gcode from | Not meant for direct browser use |
 
+Secrets (`password`, `power_ha_token` and plugin fields of type `password`)
+are never returned: GET and `/kx/plugins` send `••••••••` instead, and
+posting that mask back keeps the stored value.
+
 **`/api/settings` fields** (POST body, all optional — merges into
 existing config.ini): `printer_ip`, `mqtt_port`, `username`, `password`,
 `mode_id`, `device_id`, `power_on_url`, `power_off_url`,

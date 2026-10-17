@@ -173,6 +173,10 @@ class PluginConfig:
     def as_dict(self) -> dict:
         return dict(self._values)
 
+    def secret_keys(self) -> set:
+        """Keys of password fields (never sent back to the browser)."""
+        return {k for k, f in self._fields.items() if f.get("type") == "password"}
+
     # ── writing ──────────────────────────────────────────────────────────────
 
     def apply(self, cfg: configparser.ConfigParser, incoming: dict) -> None:

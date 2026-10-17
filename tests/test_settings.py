@@ -1,6 +1,7 @@
 """
 Tests für /api/settings — Lesen und Schreiben der Verbindungseinstellungen.
 """
+import json
 import pytest
 import tempfile
 import pathlib
@@ -93,3 +94,28 @@ async def test_settings_post_preserves_existing_keys(client):
         content = config_path.read_text()
         assert "server = http://192.168.1.50:7912" in content
         assert "printer_ip = 10.0.0.99" in content
+
+
+@pytest.mark.asyncio
+async def test_secrets_are_masked_and_kept_on_save(client):
+    """The API answers any origin: stored secrets go out as a mask, and the
+    mask posted back (the UI sends the whole GET object) keeps them."""
+    from bridge_plugin_schema import SECRET_MASK
+    c, bridge = client
+    bridge._args.password, bridge._args.power_ha_token = "mqtt-secret", "ha-secret"
+
+    data = await (await c.get("/api/settings")).json()
+    assert data["password"] == SECRET_MASK and data["power_ha_token"] == SECRET_MASK
+    assert "ha-secret" not in json.dumps(data) and "mqtt-secret" not in json.dumps(data)
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        config_path = pathlib.Path(tmpdir) / "config.ini"
+        bridge._find_config_path = lambda: config_path
+        bridge._restart_bridge = lambda: None
+        data.update(printer_ip="10.0.0.5", printer_name="")
+        del data["printer_name"]  # a POST without the name keeps it
+        config_path.write_text("[bridge]\nprinter_name = Workbench\n")
+        assert (await c.post("/api/settings", json=data)).status == 200
+        content = config_path.read_text()
+    assert "power_ha_token = ha-secret" in content and "password = mqtt-secret" in content
+    assert "printer_name = Workbench" in content

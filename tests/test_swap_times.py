@@ -58,3 +58,10 @@ def test_no_swap_blocks():
 def test_time_the_slicer_already_counts():
     tail = b"; CONFIG_BLOCK_START\n; machine_load_filament_time = 35\n; machine_unload_filament_time = 0\n; CONFIG_BLOCK_END\n"
     assert _parse_swap_allowance(b"G28\n" + tail) == 35.0
+
+
+def test_malformed_numbers_never_raise():
+    # a bare "." and an overflowing dwell used to fail the whole upload (HTTP 500)
+    assert _parse_swap_allowance(b"; machine_load_filament_time = .\n") == 0.0
+    assert _parse_swap_times(b"; FLUSH_START\n;;; M400 P1e309\n; FLUSH_END\n") == []
+    assert _parse_swap_times(b"; FLUSH_START\nG1 X1\n" * 1000) == []  # never closed

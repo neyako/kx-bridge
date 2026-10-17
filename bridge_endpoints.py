@@ -49,6 +49,7 @@ from gcode_meta import (
 from credentials import _kx_fetch_credentials
 from camera import _find_ffmpeg
 from bridge_logging import _set_verbose_http_log, _log_buffer, _log_sse_queues
+from bridge_plugin_schema import SECRET_MASK
 
 log = logging.getLogger("bridge")
 
@@ -1164,7 +1165,10 @@ class EndpointsMixin:
         the printer can reach. BRIDGE_HOST_IP if set, else the host the request
         came in on (in Docker the bridge's own detected IP is the container's,
         e.g. 172.x), else the detected LAN IP."""
-        if not host or (getattr(env_loader, "BRIDGE_HOST_IP", "") or "").strip():
+        name = (host or "").split("]")[0].lstrip("[") if (host or "").startswith("[") else (host or "").split(":")[0]
+        # a client on the bridge's own machine says localhost, which the printer can't reach
+        loopback = name in ("localhost", "::1") or name.startswith("127.")
+        if not host or loopback or (getattr(env_loader, "BRIDGE_HOST_IP", "") or "").strip():
             host = f"{getattr(self, '_local_ip', None) or '127.0.0.1'}:{self._args.port}"
         return f"http://{host}/serve/{quote(os.path.basename(path))}"
 
@@ -1964,7 +1968,8 @@ class EndpointsMixin:
                     if gf.get("gcode_filaments"):
                         job_filaments = json.loads(gf["gcode_filaments"])
                     # the printer counts down Orca's M73 times, which leave the swaps out
-                    if remain and gf.get("swap_times"):
+                    # (also when it already counts 0: the last swaps can still be ahead)
+                    if s.get("print_state") in ("printing", "paused") and gf.get("swap_times"):
                         layer = int(s.get("curr_layer") or 0)
                         remain += int(sum(sec for lay, sec in json.loads(gf["swap_times"]) if lay >= layer))
             except Exception:
@@ -2188,7 +2193,16 @@ class EndpointsMixin:
         }
         for plugin in self._settings_capable_plugins:
             payload.update(plugin.settings_schema())
+        for k in self._secret_keys():
+            if payload.get(k):
+                payload[k] = SECRET_MASK
         return web.json_response(payload)
+
+    def _secret_keys(self) -> set:
+        keys = {"password", "power_ha_token"}
+        for plugin in self._settings_capable_plugins:
+            keys |= plugin.cfg.secret_keys()
+        return keys
 
     async def handle_api_settings_post(self, request):
         import configparser
@@ -2196,6 +2210,9 @@ class EndpointsMixin:
             data = await request.json()
         except Exception:
             return self._json_cors({"error": "invalid json"}, status=400)
+        if isinstance(data, dict):  # a secret posted back as the mask is unchanged: drop it, the stored value stays
+            secrets = self._secret_keys()
+            data = {k: v for k, v in data.items() if not (k in secrets and v == SECRET_MASK)}
         config_path = self._find_config_path()
         config_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -2217,12 +2234,14 @@ class EndpointsMixin:
         cfg.set("connection", "password",   str(data.get("password",   self._args.password  or "")))
         cfg.set("connection", "mode_id",    str(data.get("mode_id",    self._args.mode_id   or "")))
         cfg.set("connection", "device_id",  str(data.get("device_id",  self._args.device_id or "")))
-        cfg.set("connection", "power_on_url",     str(data.get("power_on_url",     getattr(self._args, "power_on_url", "")     or "")).strip())
-        cfg.set("connection", "power_off_url",    str(data.get("power_off_url",    getattr(self._args, "power_off_url", "")    or "")).strip())
-        cfg.set("connection", "power_status_url", str(data.get("power_status_url", getattr(self._args, "power_status_url", "") or "")).strip())
-        cfg.set("connection", "power_status_inverted", str(int(bool(data.get("power_status_inverted", getattr(self._args, "power_status_inverted", 0))))))
-        for k in ("power_ha_url", "power_ha_token", "power_ha_entity", "power_ha_sensor"):
-            cfg.set("connection", k, str(data.get(k, getattr(self._args, k, "")) or "").strip())
+        # The smart plug belongs to this printer: printer 2+ keep it in their own
+        # [printer_N] section (only printer 1 reads the global [connection] one)
+        psec = f"printer_{getattr(self, '_printer_id', '1')}"
+        plug = psec if psec != "printer_1" and cfg.has_section(psec) else "connection"
+        for k in ("power_on_url", "power_off_url", "power_status_url",
+                  "power_ha_url", "power_ha_token", "power_ha_entity", "power_ha_sensor"):
+            cfg.set(plug, k, str(data.get(k, getattr(self._args, k, "")) or "").strip())
+        cfg.set(plug, "power_status_inverted", str(int(bool(data.get("power_status_inverted", getattr(self._args, "power_status_inverted", 0))))))
         cfg.set("print",      "default_ams_slot", str(data.get("default_ams_slot", getattr(self._args, "default_ams_slot", "auto"))))
         cfg.set("print",      "auto_leveling",           str(data.get("auto_leveling",           getattr(self._args, "auto_leveling",           1))))
         cfg.set("print",      "vibration_compensation",  str(int(bool(data.get("vibration_compensation", getattr(self._args, "vibration_compensation", 0))))))
@@ -2243,11 +2262,12 @@ class EndpointsMixin:
         cfg.set("bridge", "verbose_http_log", str(verbose_http_log))
         _set_verbose_http_log(bool(verbose_http_log))
         self._args.verbose_http_log = verbose_http_log
-        printer_name = str(data.get("printer_name", "")).strip()
-        if printer_name:
-            cfg.set("bridge", "printer_name", printer_name)
-        elif cfg.has_option("bridge", "printer_name"):
-            cfg.remove_option("bridge", "printer_name")
+        if "printer_name" in data:  # a POST without it (e.g. a script changing one setting) keeps the name
+            printer_name = str(data.get("printer_name") or "").strip()
+            if printer_name:
+                cfg.set("bridge", "printer_name", printer_name)
+            elif cfg.has_option("bridge", "printer_name"):
+                cfg.remove_option("bridge", "printer_name")
 
         for plugin in self._settings_capable_plugins:
             plugin.cfg.apply(cfg, data)

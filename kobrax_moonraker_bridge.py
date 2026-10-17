@@ -238,6 +238,7 @@ class KobraXBridge(MqttCallbacksMixin, AmsFilamentMixin,
         # notifications matters across restarts.
         self._events: collections.deque = collections.deque(maxlen=100)
         self._event_seq: int = 0
+        self._event_lock = threading.Lock()  # print/report (MQTT reader) and info/report (poll) both feed _note_print_state
         self._event_state: str = ""     # last kobra_state seen by _note_print_state
         self._pause_reason: tuple = ("", 0)  # (msg, code) reported while "pausing"
         self._orca_sync_at: float = 0.0  # last OrcaSlicer lane_data fetch (epoch s)
@@ -1193,12 +1194,14 @@ def _build_per_printer_args(base_args, p: dict):
     a.mode_id    = p.get("mode_id")   or base_args.mode_id
     a.device_id  = p.get("device_id") or base_args.device_id
     a.port       = int(p.get("http_port") or base_args.port)
-    a.power_on_url     = p.get("power_on_url")     or getattr(base_args, "power_on_url", "")     or ""
-    a.power_off_url    = p.get("power_off_url")    or getattr(base_args, "power_off_url", "")    or ""
-    a.power_status_url = p.get("power_status_url") or getattr(base_args, "power_status_url", "") or ""
-    a.power_status_inverted = int(p.get("power_status_inverted") or getattr(base_args, "power_status_inverted", 0) or 0)
-    for k in ("power_ha_url", "power_ha_token", "power_ha_entity", "power_ha_sensor"):
-        setattr(a, k, p.get(k) or getattr(base_args, k, "") or "")
+    # A smart plug belongs to one printer: only printer 1 falls back to the
+    # global [connection] plug settings (where single-printer setups keep them);
+    # printer 2 inheriting them switched printer 1's plug.
+    own = str(p.get("id", "1")) == "1"
+    for k in ("power_on_url", "power_off_url", "power_status_url",
+              "power_ha_url", "power_ha_token", "power_ha_entity", "power_ha_sensor"):
+        setattr(a, k, p.get(k) or (getattr(base_args, k, "") if own else "") or "")
+    a.power_status_inverted = int(p.get("power_status_inverted") or (getattr(base_args, "power_status_inverted", 0) if own else 0) or 0)
     # Plugin settings (spoolman_*, kxgauge_*, ...) are NOT copied here - they
     # never touch argparse. PluginRegistry.discover() takes the raw [printer_N]
     # dict directly and matches its keys against each plugin's declared

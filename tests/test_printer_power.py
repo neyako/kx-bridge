@@ -245,3 +245,15 @@ async def test_home_assistant_power_sensor_reports_watts(fake_ha):
     # a wrong sensor id loses only the watts, not the switch state
     async with TestClient(TestServer(build_app(_make_bridge(power_ha_sensor="sensor.typo", **ha)))) as c:
         assert await (await c.get("/kx/printers/1/power-status")).json() == {"state": "off"}
+
+
+
+def test_only_printer_one_inherits_the_global_plug():
+    """A plug belongs to one printer: printer 2 must not switch printer 1's plug."""
+    from kobrax_moonraker_bridge import _build_per_printer_args
+    from bridge_endpoints import _ha_power
+    base = _make_bridge(power_ha_url="http://ha", power_ha_token="t", power_ha_entity="switch.one")._args
+    one = _build_per_printer_args(base, {"id": "1", "printer_ip": "10.0.0.1"})
+    two = _build_per_printer_args(base, {"id": "2", "printer_ip": "10.0.0.2", "power_off_url": "http://plug-two/off"})
+    assert _ha_power(one) == ("http://ha", "t", "switch.one")
+    assert _ha_power(two) is None and two.power_off_url == "http://plug-two/off"

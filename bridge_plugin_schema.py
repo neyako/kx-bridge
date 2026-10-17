@@ -33,6 +33,12 @@ Licensed under GPLv3 — see LICENSE in the project root. See NOTICE.md.
 
 FIELD_TYPES = ("string", "url", "password", "int", "float", "bool", "enum", "mapping")
 
+# What /api/settings and /kx/plugins send instead of a stored secret (password
+# fields, the HA token): the API has no auth and answers any origin (CORS *), so
+# a web page open in the user's browser could otherwise read them. Posting the
+# mask back means "unchanged".
+SECRET_MASK = "\u2022" * 8
+
 
 def validate_manifest_settings(fields: list[dict]) -> list[str]:
     """Returns a list of human-readable errors for a settings_fields() list.

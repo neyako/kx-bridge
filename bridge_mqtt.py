@@ -259,7 +259,16 @@ class MqttCallbacksMixin:
         recorded: the printer keeps reporting "finished" long after a print,
         and a bridge restart mid-print must not announce a new start."""
         # "busy"/"free" are device states, not print lifecycle states
-        if not kobra_state or kobra_state in ("busy", "free"):
+        if not kobra_state or kobra_state == "busy":
+            return
+        with self._event_lock:  # two threads report states; one transition = one event
+            self._note_print_state_locked(kobra_state, data, code, msg)
+
+    def _note_print_state_locked(self, kobra_state: str, data: dict, code=0, msg: str = ""):
+        if kobra_state == "free":
+            # idle after a (re)connect: the next print state is a real start
+            if not self._event_state:
+                self._event_state = "free"
             return
         if kobra_state == "pausing":
             # transitional: the pause event fires on pause/paused, which may

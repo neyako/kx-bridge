@@ -47,17 +47,22 @@ async def test_reprint_maps_only_used_paints(client):
     bridge._store.save_file(file_id="f1", filename="dragon.gcode", data=b"G28\n",
                             gcode_filaments=used)
 
-    resp = await c.post("/kx/print", data=json.dumps({"file_id": "f1"}))
+    resp = await c.post("/kx/print", data=json.dumps({"file_id": "f1"}), headers={"Host": "10.0.0.5:7125"})
     assert resp.status == 200
 
     payload = bridge.client.publish.call_args_list[-1].args[2]
     # the printer downloads from the address the request came in on, not
     # localhost or (in Docker) the container's own IP
-    assert payload["url"] == f"http://{c.server.host}:{c.server.port}/serve/dragon.gcode"
+    assert payload["url"] == "http://10.0.0.5:7125/serve/dragon.gcode"
     mapping = payload["ams_settings"]["ams_box_mapping"]
     # unused slots 1 and 3 are never referenced; slot 1's position is a placeholder
     assert {e["ams_index"] for e in mapping} == {0, 2}
     assert len(mapping) == 3
+
+    # a client on the bridge's own machine says localhost, which the printer can't reach
+    bridge._local_ip = "10.0.0.9"
+    await c.post("/kx/print", data=json.dumps({"file_id": "f1"}), headers={"Host": "127.0.0.1:7125"})
+    assert bridge.client.publish.call_args_list[-1].args[2]["url"].startswith("http://10.0.0.9:")
 
 
 @pytest.mark.asyncio
@@ -72,3 +77,12 @@ async def test_spaghetti_detection_default_and_per_print(client):
     assert ai_status() == 1                       # the setting defaults to on
     await c.post("/kx/print", data=json.dumps({"file_id": "f1", "ai_detect": 0}))
     assert ai_status() == 0                       # the print dialog can turn it off
+
+
+@pytest.mark.asyncio
+async def test_first_print_after_an_idle_start_is_announced(client):
+    c, bridge = client
+    bridge._note_print_state("free", {})        # bridge started while the printer was idle
+    _report(bridge, "printing")
+    events = (await (await c.get("/kx/events")).json())["result"]
+    assert [e["kind"] for e in events] == ["start"]
