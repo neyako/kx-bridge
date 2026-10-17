@@ -239,8 +239,10 @@ class MqttCallbacksMixin:
         """Append one entry to the UI event feed (/kx/events). Thread-safe:
         deque.append is atomic and the counter only ever moves forward."""
         self._event_seq += 1
-        self._events.append({"id": self._event_seq, "ts": time.time(),
-                             "kind": kind, "title": title, "text": text, **extra})
+        event = {"id": self._event_seq, "ts": time.time(),
+                 "kind": kind, "title": title, "text": text, **extra}
+        self._events.append(event)
+        self._plugins.dispatch("on_print_event", self, event)
 
     @staticmethod
     def _lifecycle_group(kobra_state: str) -> str:

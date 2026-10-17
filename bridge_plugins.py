@@ -101,6 +101,14 @@ class ServicePlugin(RouteRegistrar):
         """Called from the MQTT callback dispatch after the bridge's own
         handler for that topic has already updated bridge state."""
 
+    def on_print_event(self, ctx, event: dict) -> None:
+        """Called for every entry added to the /kx/events feed (print start,
+        pause, finish, fail, cancel, upload; see MqttCallbacksMixin._emit_event).
+        `event` is the live feed entry: a plugin may add keys to it (e.g. a
+        notifier records delivery results) and the UI sees them on the next
+        /kx/events poll. Runs on the MQTT reader or a request thread: never
+        block here, hand slow work (network calls) to a worker thread."""
+
     def on_settings_changed(self, ctx) -> None:
         """Called once, right after a /api/settings POST has written this
         plugin's fields to config.ini and self.cfg.reload() has already run -

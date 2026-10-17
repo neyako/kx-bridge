@@ -124,9 +124,11 @@ the printer and the device tab's print button; both work against the bridge.
 
 **Print time with color changes:** the printer swaps filament itself, so
 OrcaSlicer only knows how long a swap takes from **Printer settings →
-Multimaterial → Filament load time**. The bundled preset uses 126 s per swap
-(Anycubic's own value for the ACE-based Kobra S1). If your estimates are still
-off, set it to `(real print time − Orca's estimate) ÷ number of color changes`.
+Multimaterial → Filament load time**. The bundled preset uses 35 s per swap,
+the cut-to-purge time Tom's Hardware measured on the Kobra X's cam-switched
+head (OrcaSlicer's own Kobra X profile still has 0). If your estimates are
+still off, set it to `(real print time − Orca's estimate) ÷ number of color
+changes`.
 
 ---
 

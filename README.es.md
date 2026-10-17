@@ -124,8 +124,9 @@ el puente.
 **Tiempo de impresión con cambios de color:** la impresora cambia el filamento
 por sí misma, así que OrcaSlicer solo sabe cuánto tarda un cambio por
 **Ajustes de impresora → Multimaterial → Tiempo de carga de filamento**. El
-preset usa 126 s por cambio (el valor de Anycubic para la Kobra S1 con ACE). Si
-la estimación sigue sin cuadrar, usa
+preset usa 35 s por cambio, el tiempo de corte a purga que Tom's Hardware midió
+en el cabezal con leva de la Kobra X (el perfil Kobra X de OrcaSlicer aún tiene
+0). Si la estimación sigue sin cuadrar, usa
 `(tiempo real − estimación de Orca) ÷ número de cambios de color`.
 
 ---

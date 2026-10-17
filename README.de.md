@@ -122,8 +122,10 @@ Geräte-Tab mit der Bridge.
 
 **Druckzeit bei Farbwechseln:** Der Drucker wechselt das Filament selbst, daher
 kennt OrcaSlicer die Dauer nur aus **Druckereinstellungen → Multimaterial →
-Filament-Ladezeit**. Das Preset nutzt 126 s pro Wechsel (Anycubics eigener Wert
-für den Kobra S1 mit ACE). Stimmt die Schätzung trotzdem nicht, setze
+Filament-Ladezeit**. Das Preset nutzt 35 s pro Wechsel, die von Tom's Hardware
+gemessene Zeit vom Schneiden bis zum Spülen am Kobra-X-Kopf mit Nockenwelle
+(OrcaSlicers eigenes Kobra-X-Profil hat noch 0). Stimmt die Schätzung trotzdem
+nicht, setze
 `(echte Druckzeit − Orca-Schätzung) ÷ Anzahl Farbwechsel`.
 
 ---
