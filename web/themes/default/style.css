@@ -143,7 +143,9 @@ svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.75;str
 .ft td{padding:10px 12px;background:var(--s2);vertical-align:middle}
 .ft td:first-child{border-radius:12px 0 0 12px}.ft td:last-child{border-radius:0 12px 12px 0}
 .ft td:nth-child(n+2){white-space:nowrap}
-.ft td:first-child{width:60%}
+.ft td:first-child{width:100%}
+.ft th:nth-child(n+2),.ft td:nth-child(n+2){text-align:right}
+.ft .g{justify-content:flex-end}
 .ft.nojob th:nth-child(2),.ft.nojob td:nth-child(2){display:none}
 .ft.nojob:not(.sm) td:first-child{border-radius:12px}
 .ft tr.off td{color:var(--tx3)}
