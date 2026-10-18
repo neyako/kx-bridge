@@ -121,6 +121,16 @@ Printer → Connection type **Moonraker** → Host: `http://BRIDGE-IP:7125`
 With stock OrcaSlicer, set **Printer Agent → Moonraker** (the bundled
 `kobra_x_orcaslicer_preset.zip` already does) to get **Sync filaments** from
 the printer and the device tab's print button; both work against the bridge.
+Stock Orca syncs each slot's color and material and picks its first profile of
+that material (e.g. Generic PLA): pick your profiles once and set
+**Preferences → Filament sync mode → Color only** to keep them. The bridge also
+sends each slot's profile as `filament_id`, which Orca will use once one of the
+open pull requests #16208 / #14423 is merged.
+
+If the sync button does nothing after switching an existing printer profile to
+the Moonraker agent, Orca still has the printer saved under the old agent: quit
+Orca and remove that printer's entry (`host:port`) from `local_machines` in
+`OrcaSlicer.conf`; Orca recreates it.
 
 **Print time with color changes:** the printer swaps filament itself, and
 the Kobra X profile describes each swap only as `;;;` comments that OrcaSlicer

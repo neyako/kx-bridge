@@ -33,6 +33,9 @@ async def test_lane_data_has_stock_orca_lanes_and_kx_block(client):
     assert lanes["lane1"]["lane"] == "0" and lanes["lane1"]["material"] == "PLA"
     assert lanes["lane2"]["color"] == "#FF003C"
     assert lanes["lane3"]["material"] == ""          # empty slot keeps its position
+    # Orca's preset id for the slot's profile, looked up by name (for Orca PRs #16208/#14423)
+    l1 = lanes["lane1"]
+    assert l1["filament_id"] == bridge._lookup_filament_id(l1["vendor_name"], l1["name"]) != ""
     # OrcaSlicer-KX build still gets the Bambu-style block
     assert [t.get("tray_type") for t in value["ams"][0]["tray"]] == ["PLA", "PLA", "", "PLA"]
 

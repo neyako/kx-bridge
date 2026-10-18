@@ -799,12 +799,19 @@ class AmsFilamentMixin:
                 material = self._normalize_material(slot.get("type") or "PLA")
                 r, g, b = (list(slot.get("color") or []) + [255, 255, 255])[:3]
                 profile = self._effective_slot_profile(gi, material)
+                name = profile.get("name") or self._default_filament_name(material)
+                vendor = profile.get("vendor", "")
                 lane.update(
                     color=f"#{int(r):02X}{int(g):02X}{int(b):02X}",
                     material=material,
                     nozzle_temp=DEFAULT_NOZZLE_TEMP.get(material, 210),
-                    name=profile.get("name") or self._default_filament_name(material),
-                    vendor_name=profile.get("vendor", ""),
+                    name=name,
+                    vendor_name=vendor,
+                    # the slot's Orca preset id: OrcaSlicer PRs #16208/#14423 (open)
+                    # select that exact profile; stock Orca still matches by material
+                    # (by name first: Orca 2.5 renumbered the ids, a stored one can be stale)
+                    filament_id=self._lookup_filament_id(
+                        vendor or ("Generic" if name.startswith("Generic ") else ""), name) or profile.get("id", ""),
                     spool_id=spools.get(gi),
                 )
             lanes[f"lane{gi + 1}"] = lane
