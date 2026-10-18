@@ -606,7 +606,7 @@
       var name = parts[1] || 'printers', sec = $('s-' + name), secs = document.querySelectorAll('#settings-main > section');
       for (var j = 0; j < secs.length; j++) secs[j].className = secs[j].id === 's-' + name ? 'on' : '';
       if ($('snav').offsetHeight < 80) window.scrollTo(0, 0);
-      else if (parts[1] && sec) setTimeout(function () { sec.scrollIntoView({block: 'start'}); }, 50);
+      else if (parts[1] && sec) { spyHold = true; setTimeout(function () { sec.scrollIntoView({block: 'start'}); }, 50); }
       var nav = $('snav'), links = nav.children;
       for (var i = 0; i < links.length; i++) {
         links[i].className = links[i].getAttribute('href') === '#settings/' + name ? 'on' : '';
@@ -617,11 +617,16 @@
     }
   }
 
-  // desktop: the settings tab follows the scroll position
-  var spyQ = false;
+  // desktop: the settings tab follows the scroll position. A clicked tab stays
+  // marked until the user scrolls by hand: its section may sit at the page's
+  // bottom, where the scroll position alone would mark the last tab (flicker)
+  var spyQ = false, spyHold = false;
+  ['wheel', 'touchmove', 'keydown', 'mousedown'].forEach(function (t) {
+    window.addEventListener(t, function () { spyHold = false; }, true);
+  });
   function settingsSpy() {
     spyQ = false;
-    if (view !== 'settings') return;
+    if (view !== 'settings' || spyHold) return;
     var nav = $('snav'), links = nav.children, row = nav.offsetHeight < 80, cur = links[0], i;
     if (row) return;  // phone: one section at a time, the route marks the tab
     var line = Math.max((row ? nav.getBoundingClientRect().bottom : 54) + 40, window.innerHeight * .3);  // a section counts once its heading is in the top third
@@ -1453,6 +1458,7 @@
     if (!t) { if (!inMenu) closeMenus(); return; }
     // plugin markup handles its own clicks
     if (t.closest('.kx-plugin-slot')) return;
+    if (t.parentNode && t.parentNode.id === 'snav' && t.getAttribute('href') === location.hash) return route();
     var id = t.id, a;
     if (id === 'bell') return toggleMenu('bellp', 'bell');
     if (id === 'psw') return toggleMenu('psw-menu', 'psw');

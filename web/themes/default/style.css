@@ -330,7 +330,7 @@ svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.75;str
 
 /* ── dialogs ── */
 .scrim{position:fixed;top:0;left:0;right:0;bottom:0;z-index:48;background:rgba(0,0,0,.72)}
-.dlg{position:fixed;z-index:49;top:40px;left:50%;transform:translateX(-50%);width:600px;max-width:calc(100vw - 32px);max-height:calc(100vh - 80px);overflow:auto;background:var(--s1);border:1px solid var(--line2);border-radius:16px;padding:18px;box-shadow:0 24px 60px rgba(0,0,0,.7)}
+.dlg{position:fixed;z-index:49;top:50%;left:50%;transform:translate(-50%,-50%);width:600px;max-width:calc(100vw - 32px);max-height:calc(100vh - 80px);overflow:auto;background:var(--s1);border:1px solid var(--line2);border-radius:16px;padding:18px;box-shadow:0 24px 60px rgba(0,0,0,.7)}
 .dlg.narrow{width:440px}
 .dlg .dh{display:flex;gap:14px;align-items:center}
 .dlg .dh .th{width:64px;height:64px;border-radius:12px;background:#09090b;display:grid;place-items:center;flex:none;overflow:hidden;color:var(--tx3)}
