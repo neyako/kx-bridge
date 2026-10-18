@@ -144,7 +144,9 @@ class NotifyPlugin(ServicePlugin):
               json={"chat_id": c.notify_telegram_chat, "text": text})
 
     def _webhook(self, msg: dict) -> None:
-        _post(self.cfg.notify_webhook_url, json=msg)
+        # Discord rejects a body without "content" (HTTP 400); other receivers ignore it
+        text = "\n".join(p for p in (msg["title"], msg["message"]) if p)
+        _post(self.cfg.notify_webhook_url, json={**msg, "content": text})
 
     # ── settings integration ─────────────────────────────────────────────────
 

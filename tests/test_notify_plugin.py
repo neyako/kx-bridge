@@ -166,6 +166,7 @@ def test_webhook_payload_is_the_event_without_sent(bridge, notify):
         "printer": "Kobra X",
         "title": "Kobra X · Print finished",
         "message": "dragon.gcode",
+        "content": "Kobra X · Print finished\ndragon.gcode",
         "event": {"id": event["id"], "ts": event["ts"], "kind": "finish", "title": "Print finished",
                   "text": "dragon.gcode", "file": "dragon.gcode"},
     }

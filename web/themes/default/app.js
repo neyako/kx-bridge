@@ -1134,6 +1134,14 @@
   var NOTIFY_EVENTS = [['notify_on_finish', 'Finished'], ['notify_on_fail', 'Failed'], ['notify_on_pause', 'Paused, runout'],
                        ['notify_on_start', 'Started'], ['notify_on_upload', 'Upload done'], ['notify_on_cancel', 'Cancelled']];
   function sv(k) { return SET.edit.hasOwnProperty(k) ? SET.edit[k] : (SET.orig || {})[k]; }
+  // /api/settings sends a saved secret as this mask and keeps the stored value when the
+  // mask comes back; show it as an empty field, 8 dots look like the secret was replaced
+  var MASK = '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022';
+  function valAttrs(k, ph) {
+    var v = sv(k);
+    if (v === MASK) return ' value="" placeholder="Saved, type to replace"';
+    return ' value="' + esc(v == null ? '' : v) + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '');
+  }
   function dirty() { for (var k in SET.edit) if (SET.edit.hasOwnProperty(k)) return true; return false; }
   function setVal(k, v) {
     if (SET.orig && JSON.stringify(SET.orig[k]) === JSON.stringify(v)) delete SET.edit[k]; else SET.edit[k] = v;
@@ -1210,12 +1218,12 @@
   }
   function printerForm() {
     function f(key, label, ph) {
-      return '<label class="fld">' + label + '<input class="inp" data-skey="' + key + '" value="' + esc(sv(key) || '') + '"' + (ph ? ' placeholder="' + ph + '"' : '') + '></label>';
+      return '<label class="fld">' + label + '<input class="inp" data-skey="' + key + '"' + valAttrs(key, ph) + '></label>';
     }
     return '<div class="grid2">' + f('printer_name', 'Name') + f('printer_ip', 'IP address') + '</div>' +
       '<b class="sub">Smart plug in Home Assistant</b><div class="grid2">' + f('power_ha_url', 'Home Assistant URL', 'http://homeassistant.local:8123') +
-      '<label class="fld">Long-lived access token<input class="inp" type="password" data-skey="power_ha_token" value="' + esc(sv('power_ha_token') || '') +
-      '" placeholder="Profile → Security"></label>' + f('power_ha_entity', 'Plug entity', 'switch.kobra_x') +
+      '<label class="fld">Long-lived access token<input class="inp" type="password" data-skey="power_ha_token"' + valAttrs('power_ha_token', 'Profile → Security') +
+      '></label>' + f('power_ha_entity', 'Plug entity', 'switch.kobra_x') +
       f('power_ha_sensor', 'Power sensor (optional)', 'sensor.kobra_x_power') + '</div>' +
       '<b class="sub">Or a plug with plain URLs (Tasmota, Shelly)</b>' +
       f('power_on_url', 'Power-on URL', 'http://plug/cm?cmnd=Power%20on') + f('power_off_url', 'Power-off URL') +
@@ -1244,7 +1252,7 @@
         return '<div class="chan2"><div class="t"><b>' + c[1] + '</b><span class="tx3">' + c[2] + '</span><button class="tog' + (en ? ' on' : '') +
           '" data-key="notify_' + c[0] + '_enabled" role="switch" aria-label="' + c[1] + '"></button></div>' + (en ? '<div class="grid2 cfl">' + c[3].map(function (fl) {
             return '<label class="fld">' + fl[1] + '<input class="inp" data-skey="' + fl[0] + '"' + (fl[2] ? ' type="password"' : '') +
-              (fl[3] ? ' placeholder="' + esc(fl[3]) + '"' : '') + ' value="' + esc(sv(fl[0]) || '') + '"></label>';
+              valAttrs(fl[0], fl[3]) + '></label>';
           }).join('') + '</div>' : '') + '</div>';
       }).join('') + '</div><div class="chk">' + NOTIFY_EVENTS.map(function (e) {
         var on = +sv(e[0]);
@@ -1284,7 +1292,7 @@
     }
     var type = f.type === 'password' ? 'password' : (f.type === 'int' || f.type === 'float') ? 'number' : 'text';
     return '<label class="fld">' + label + '<input class="inp" type="' + type + '" data-skey="' + esc(f.key) + '" data-stype="' + esc(f.type) +
-      '" value="' + esc(v == null ? '' : v) + '"></label>';
+      '"' + valAttrs(f.key) + '></label>';
   }
   function openPluginSettings(id) {
     var p = pluginById(id);
