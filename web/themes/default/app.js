@@ -313,7 +313,7 @@
     var left = active ? (s.remain_time || 0) : 0;
     show('eta', left > 0);
     setText('eta-left', dur(left) + ' left');
-    setText('eta-at', 'ETA ' + clock(new Date(Date.now() + left * 1000)));
+    setText('m-eta', left > 0 ? 'ETA ' + clock(new Date(Date.now() + left * 1000)) : '');
     jobThumb(active ? s.thumbnail : '');
     show('pbar-wrap', active);
     $('pbar').style.width = Math.min(100, (s.progress || 0) * 100) + '%';

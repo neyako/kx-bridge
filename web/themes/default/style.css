@@ -124,12 +124,10 @@ svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.75;str
 .status.idle .fn{color:var(--tx2);font-weight:550}
 .st{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:620}
 .fn{font-size:17px;font-weight:620;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.01em}
-.eta{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:baseline;gap:2px 10px}
-.eta b{font-size:22px;font-weight:650;letter-spacing:-.01em}
-.eta span{font-size:13px;color:var(--tx2)}
+.eta b{font-size:16px;font-weight:620}
 .pbar{height:10px;margin-top:14px;border-radius:10px}
 .pbar>span{border-radius:10px}
-.marks{display:flex;justify-content:space-between;margin-top:8px;font-size:12.5px;color:var(--tx2)}
+.marks{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;margin-top:8px;font-size:12.5px;color:var(--tx2)}
 .acts{display:flex;gap:8px;margin-top:16px}
 .acts .btn{height:40px;padding:0 18px}
 
@@ -427,7 +425,7 @@ svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.75;str
   .jth{width:44px;height:44px}.jth img{width:40px;height:40px}
   .prog{flex-basis:100%;flex-direction:row-reverse;justify-content:space-between;align-items:baseline}
   .status.idle .prog{flex-basis:auto}
-  .eta b{font-size:18px}
+  .eta b{font-size:15px}
   .ft .g .bar{display:none}
   .ft th,.ft td{padding-left:10px;padding-right:10px}
   .side{padding:30px 14px calc(90px + env(safe-area-inset-bottom))}
