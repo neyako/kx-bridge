@@ -19,29 +19,42 @@ import logging
 log = logging.getLogger("bridge")
 
 
+def _dhms(text: str) -> float:
+    """'1d 2h 3m 4s' or '0.78s' (OrcaSlicer's get_time_dhms) -> seconds."""
+    unit = {"d": 86400, "h": 3600, "m": 60, "s": 1}
+    return sum(float(v) * unit[u] for v, u in re.findall(r"(\d+(?:\.\d+)?)\s*([dhms])", text))
+
+
 def _parse_gcode_estimated_time(data: bytes) -> int:
     """Reads the estimated print time from GCode (OrcaSlicer + PrusaSlicer).
     Returns seconds, 0 when not found.
     PrusaSlicer writes the time into the header (first 16KB),
     OrcaSlicer writes it at the end of the file (last 16KB)."""
-    import re
     # Search the beginning + end of the file (OrcaSlicer writes the time at the end)
     search_text = (data[:16384] + data[-65536:]).decode("utf-8", errors="ignore")
     # OrcaSlicer:  ; total estimated time: 9m 20s
     # PrusaSlicer: ; estimated printing time (normal mode) = 1h 9m 20s
     m = (re.search(r";\s*total estimated time:\s*(.*)", search_text) or
          re.search(r";\s*estimated printing time \(normal mode\)\s*=\s*(.*)", search_text))
-    if not m:
-        return 0
-    parts = re.findall(r"(\d+)\s*([hms])", m.group(1))
-    secs = 0
-    for val, unit in parts:
-        if unit == "h":   secs += int(val) * 3600
-        elif unit == "m": secs += int(val) * 60
-        elif unit == "s": secs += int(val)
+    secs = int(_dhms(m.group(1))) if m else 0
     if secs:
         log.info(f"Slicer estimate: {secs}s ({m.group(1).strip()})")
     return secs
+
+
+# Kobra X prep before the first layer (G9111: heating, leveling, purging, first
+# load): actual job time minus OrcaSlicer's estimate and swaps, median of 11
+# short prints (Aug-Oct 2026). The slicer can't see inside G9111.
+PREP_S = 310.0
+
+
+def _parse_prepare_time(data: bytes) -> float:
+    """Prep seconds the slicer estimate already holds. OrcaSlicer writes its
+    prepare time (start G-code, first filament load) for non-Bambu printers
+    under the 'first layer printing time' label."""
+    text = (data[:16384] + data[-65536:]).decode("utf-8", errors="ignore")
+    m = re.search(r";\s*estimated first layer printing time \(normal mode\)\s*=\s*(.*)", text)
+    return _dhms(m.group(1)) if m else 0.0
 
 
 _MAX_SWAP_S = 3600.0  # a block claiming more than an hour is not a real swap: ignored

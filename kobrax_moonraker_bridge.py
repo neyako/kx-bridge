@@ -240,6 +240,7 @@ class KobraXBridge(MqttCallbacksMixin, AmsFilamentMixin,
         self._event_seq: int = 0
         self._event_lock = threading.Lock()  # print/report (MQTT reader) and info/report (poll) both feed _note_print_state
         self._event_state: str = ""     # last kobra_state seen by _note_print_state
+        self._job_started_at: float = 0.0  # last print start seen (prep has no printer countdown)
         self._pause_reason: tuple = ("", 0)  # (msg, code) reported while "pausing"
         self._orca_sync_at: float = 0.0  # last OrcaSlicer lane_data fetch (epoch s)
         self._camera_autostarted: bool = False

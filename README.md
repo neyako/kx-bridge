@@ -131,6 +131,13 @@ dashboard include the swaps. For Orca's own estimate, the bundled preset sets
 **Printer settings → Multimaterial → Filament load time** to 55 s (Orca's
 built-in Kobra X profile has 0).
 
+**Prep time:** before the first layer the printer heats, levels and purges
+inside one firmware command (`G9111`), about 5 min (310 s, measured on real
+prints). Orca can't see inside it and counts only its own prepare time (the
+first filament load, ~2 min with the 55 s preset), so the bridge adds the rest
+to uploaded files and counts the whole estimate down while the printer
+prepares.
+
 **"The acceleration setting exceeds the printer's maximum acceleration":**
 OrcaSlicer checks travel acceleration against the *extruding* limit for
 Klipper printers, so with the Kobra X profiles (travel 10000, extruding limit

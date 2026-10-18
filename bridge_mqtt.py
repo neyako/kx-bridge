@@ -290,6 +290,7 @@ class MqttCallbacksMixin:
         fname = (data or {}).get("filename") or self._state.get("filename", "")
         was_active = prev_g in ("printing", "paused")
         if new_g == "printing" and prev_g != "paused":
+            self._job_started_at = time.time()
             self._emit_event("start", "Print started", fname, file=fname)
         elif new_g == "paused":
             if not msg:

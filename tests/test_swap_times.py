@@ -1,6 +1,7 @@
 """Filament swap time from Anycubic's ';;;' swap G-code, which stock
-OrcaSlicer leaves out of its estimate (about a minute per swap)."""
-from gcode_meta import _parse_swap_allowance, _parse_swap_times
+OrcaSlicer leaves out of its estimate (about a minute per swap), and the
+prep it can't see inside G9111."""
+from gcode_meta import _parse_gcode_estimated_time, _parse_prepare_time, _parse_swap_allowance, _parse_swap_times
 
 # one T0 -> T2 swap as OrcaSlicer 2.4.2 writes it for the Kobra X (trimmed blank lines)
 SWAP = """; FLUSH_START
@@ -65,3 +66,26 @@ def test_malformed_numbers_never_raise():
     assert _parse_swap_allowance(b"; machine_load_filament_time = .\n") == 0.0
     assert _parse_swap_times(b"; FLUSH_START\n;;; M400 P1e309\n; FLUSH_END\n") == []
     assert _parse_swap_times(b"; FLUSH_START\nG1 X1\n" * 1000) == []  # never closed
+
+
+def test_prep_the_slicer_already_counts():
+    # OrcaSlicer files the prepare time under "first layer printing time"
+    assert _parse_prepare_time(b"; estimated first layer printing time (normal mode) = 1m 50s\n") == 110.0
+    assert _parse_prepare_time(b"; estimated first layer printing time (normal mode) = 0.785946s\n") == 0.785946
+    assert _parse_prepare_time(b"G28\n") == 0.0
+
+
+def test_estimate_with_days():
+    assert _parse_gcode_estimated_time(b"; estimated printing time (normal mode) = 1d 2h 3m 4s\n") == 93784
+
+
+def test_prep_counts_the_whole_estimate_down():
+    import time
+    from test_metadata_and_print_state_reset import _bridge, _insert_store_row
+    b = _bridge()
+    _insert_store_row(b, "job.gcode", est_time=1000)
+    b._state.update(filename="job.gcode", print_state="printing", kobra_state="hotbed_heating", remain_time=600)
+    b._job_started_at = time.time() - 100
+    assert 899 <= b._api_state()["remain_time"] <= 900
+    b._state["kobra_state"] = "printing"  # then the printer's countdown takes over
+    assert b._api_state()["remain_time"] == 600
