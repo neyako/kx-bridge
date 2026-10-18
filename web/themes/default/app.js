@@ -314,6 +314,7 @@
     show('eta', left > 0);
     setText('eta-left', dur(left) + ' left');
     setText('eta-at', 'ETA ' + clock(new Date(Date.now() + left * 1000)));
+    jobThumb(active ? s.thumbnail : '');
     show('pbar-wrap', active);
     $('pbar').style.width = Math.min(100, (s.progress || 0) * 100) + '%';
     show('marks', active);
@@ -580,6 +581,38 @@
     setText('cam-off-t', S.camera_url ? 'Camera off' : 'No camera stream yet');
     // the printer may start its camera on its own at print start: retry once then
     if (active && !lastActive && cam.failed && cam.wanted && view === 'dash') camStart();
+  }
+
+  // The running job's slicer thumbnail next to the percentage. The slicer draws
+  // the whole plate, so a small part is a speck: crop the transparent margin.
+  var jthSrc = '';
+  function jobThumb(b64) {
+    if (b64 === jthSrc) return;
+    jthSrc = b64 || '';
+    if (!jthSrc) return show('jth', false);
+    var img = new Image();
+    img.onload = function () {
+      if (jthSrc !== b64) return;
+      var w = img.width, h = img.height, c = document.createElement('canvas'), x, y, x0 = w, y0 = h, x1 = -1, y1 = -1;
+      c.width = w; c.height = h;
+      var g = c.getContext('2d');
+      g.drawImage(img, 0, 0);
+      var d = g.getImageData(0, 0, w, h).data;
+      for (y = 0; y < h; y++) for (x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 16) {
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+      var src = img.src;
+      if (x1 >= 0 && (x1 - x0 < w - 4 || y1 - y0 < h - 4)) {
+        x0 = Math.max(0, x0 - 2); y0 = Math.max(0, y0 - 2);
+        var cw = Math.min(w, x1 + 3) - x0, ch = Math.min(h, y1 + 3) - y0, o = document.createElement('canvas');
+        o.width = cw; o.height = ch;
+        o.getContext('2d').drawImage(c, x0, y0, cw, ch, 0, 0, cw, ch);
+        src = o.toDataURL();
+      }
+      $('jth-img').src = src;
+      show('jth', true);
+    };
+    img.src = 'data:image/png;base64,' + b64;
   }
 
   // ══ Router ════════════════════════════════════════════════════════════════

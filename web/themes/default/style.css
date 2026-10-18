@@ -112,15 +112,18 @@ svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.75;str
 
 /* status */
 .status{display:grid;grid-template-columns:auto 1fr auto;gap:4px 18px;align-items:end;margin-top:18px}
-.pct{font-size:52px;font-weight:700;line-height:.9;letter-spacing:-.03em;grid-row:span 2}
+.lead{display:flex;align-items:center;gap:14px;grid-row:span 2}
+.pct{font-size:52px;font-weight:700;line-height:.9;letter-spacing:-.03em}
+.jth{width:56px;height:56px;flex:none;border-radius:10px;background:#09090b;display:grid;place-items:center;overflow:hidden}
+.jth img{width:52px;height:52px;object-fit:contain}
 .pct small{font-size:22px;font-weight:600;color:var(--tx2);margin-left:2px}
 .pct.word{font-size:34px;letter-spacing:-.02em}
 .status.idle{display:flex;align-items:baseline;gap:14px}
 .status.idle .fn{color:var(--tx2);font-weight:550}
 .st{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:620}
 .fn{font-size:17px;font-weight:620;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.01em}
-.eta{text-align:right;grid-row:span 2}
-.eta b{display:block;font-size:22px;font-weight:650;letter-spacing:-.01em}
+.eta{grid-row:span 2;align-self:center;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:baseline;gap:2px 10px}
+.eta b{font-size:22px;font-weight:650;letter-spacing:-.01em}
 .eta span{font-size:13px;color:var(--tx2)}
 .pbar{height:10px;margin-top:14px;border-radius:10px}
 .pbar>span{border-radius:10px}
@@ -420,7 +423,8 @@ svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.75;str
   /* state on top, percentage with time left beside it, file name below */
   .status{grid-template-columns:auto 1fr;grid-template-areas:"st st" "pct eta" "fn fn";gap:6px 12px;margin-top:14px}
   .st{grid-area:st}
-  .pct{grid-area:pct;grid-row:auto}
+  .lead{grid-area:pct;grid-row:auto;gap:12px}
+  .jth{width:44px;height:44px}.jth img{width:40px;height:40px}
   .eta{grid-area:eta;grid-row:auto}
   .eta b{font-size:18px}
   .fn{grid-area:fn;margin-top:4px}
