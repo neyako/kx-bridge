@@ -167,9 +167,10 @@ bridge itself, so they arrive with no browser open:
 - **ntfy** — server (default `https://ntfy.sh`), a topic you subscribe to in
   the ntfy app, and an optional access token.
 - **Telegram** — your bot's token and the chat ID to message.
-- **Webhook** — a URL that receives a JSON POST (Home Assistant, Discord,
-  n8n, …) with `title`, `message`, `content` (the text Discord shows) and the
-  raw `event`.
+- **Webhook** — a URL that receives a JSON POST (Home Assistant, n8n, …) with
+  `title`, `message` and the raw `event`. A Discord webhook URL gets a card
+  instead: colored by event, the file, time taken, filament used (finished
+  prints) and a camera snapshot.
 
 Tokens and the webhook URL are not shown again once saved: the field says
 **Saved, type to replace**.

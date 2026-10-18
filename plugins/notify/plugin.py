@@ -17,10 +17,13 @@ Licensed under GPLv3 — see LICENSE in the project root. See NOTICE.md.
 """
 
 import asyncio
+import json
 import logging
 import queue
+import re
 import threading
 import time
+from urllib.parse import urlsplit
 
 import requests
 
@@ -34,23 +37,49 @@ _NTFY_TAGS = {"finish": "white_check_mark", "fail": "x", "pause": "warning",
 _NTFY_HIGH_PRIORITY = ("fail", "pause")
 
 
+# Discord embed bar per event kind (Bambuddy-style cards)
+_DISCORD_COLORS = {"finish": 0x2ECC71, "fail": 0xE74C3C, "pause": 0xF39C12,
+                   "start": 0x3498DB, "cancel": 0x95A5A6, "upload": 0x9B59B6}
+_GRAMS = re.compile(rb";\s*total filament used \[g\]\s*=\s*([0-9.]+)")
+
+
 def _post(url: str, **kwargs) -> None:
     requests.post(url, timeout=_TIMEOUT_S, **kwargs).raise_for_status()
 
 
+def _duration(secs: int) -> str:
+    h, m = divmod(max(1, int(secs) // 60), 60)
+    return f"{h}h {m}m" if h else f"{m}m"
+
+
+def _details(event: dict) -> list[str]:
+    """What follows the file name: time taken, filament, error code, colors used."""
+    out = []
+    if event.get("duration"):
+        out.append(f"Time: {_duration(event['duration'])}")
+    if event.get("grams"):
+        out.append(f"Filament: {event['grams']:.1f}g")
+    if event.get("code"):
+        out.append(f"Code {event['code']}")
+    if event.get("kind") == "upload" and event.get("colors_total"):
+        out.append(f"{event.get('colors_used', 0)} of {event['colors_total']} colors used")
+    return out
+
+
 def _message(printer: str, event: dict) -> dict:
     """The message for one event, in the shape the webhook receives. Plain text, no emoji."""
-    parts = [event.get("text")]
-    if event.get("code"):
-        parts.append(f"Code {event['code']}")
-    if event.get("kind") == "upload" and event.get("colors_total"):
-        parts.append(f"{event.get('colors_used', 0)} of {event['colors_total']} colors used")
     return {
         "printer": printer,
         "event": event,
         "title": " · ".join(p for p in (printer, event.get("title")) if p),
-        "message": " · ".join(p for p in parts if p),
+        "message": " · ".join(p for p in [event.get("text")] + _details(event) if p),
     }
+
+
+def _is_discord(url: str) -> bool:
+    u = urlsplit(url)
+    return u.hostname in ("discord.com", "discordapp.com", "ptb.discord.com", "canary.discord.com") \
+        and u.path.startswith("/api/webhooks/")
 
 
 class NotifyPlugin(ServicePlugin):
@@ -89,13 +118,13 @@ class NotifyPlugin(ServicePlugin):
             if self._worker is None:
                 self._worker = threading.Thread(target=self._run, name="notify", daemon=True)
                 self._worker.start()
-        self._queue.put((event, ctx.state.get("printer_name", ""), channels))
+        self._queue.put((event, ctx, channels))
 
     def _run(self) -> None:
         while True:
-            event, printer, channels = self._queue.get()
+            event, ctx, channels = self._queue.get()
             try:
-                event["sent"] = self._send(channels, printer, event)
+                event["sent"] = self._send(channels, ctx, event)
             except Exception as e:  # a bad job must not kill the worker
                 log.warning("notify: dropped an event: %s", type(e).__name__)
             finally:
@@ -103,18 +132,20 @@ class NotifyPlugin(ServicePlugin):
 
     # ── delivery ─────────────────────────────────────────────────────────────
 
-    def _send(self, channels: list[str], printer: str, event: dict) -> dict[str, bool]:
+    def _send(self, channels: list[str], ctx, event: dict) -> dict[str, bool]:
         """Delivers one event to each channel and returns {channel: ok}. A failing
         channel is logged and recorded as False; it never stops the others.
         Blocking: call from the worker or an executor, never the event loop."""
         event = dict(event)
         event.pop("sent", None)
-        msg = _message(printer, event)
+        if event.get("kind") == "finish" and (grams := self._grams(ctx, event.get("file") or "")):
+            event["grams"] = grams
+        msg = _message(ctx.state.get("printer_name", ""), event)
         senders = {"ntfy": self._ntfy, "telegram": self._telegram, "webhook": self._webhook}
         sent: dict[str, bool] = {}
         for name in channels:
             try:
-                senders[name](msg)
+                senders[name](msg, ctx)
                 sent[name] = True
             except Exception as e:
                 # Never log str(e): requests puts the full URL in it, and the URL
@@ -125,7 +156,7 @@ class NotifyPlugin(ServicePlugin):
                 sent[name] = False
         return sent
 
-    def _ntfy(self, msg: dict) -> None:
+    def _ntfy(self, msg: dict, ctx) -> None:
         # JSON publish API (POST to the server root): titles can be UTF-8
         # without header-encoding workarounds.
         c = self.cfg
@@ -137,16 +168,51 @@ class NotifyPlugin(ServicePlugin):
                     "tags": [tag] if tag else [],
                     "priority": 4 if kind in _NTFY_HIGH_PRIORITY else 3})
 
-    def _telegram(self, msg: dict) -> None:
+    def _telegram(self, msg: dict, ctx) -> None:
         c = self.cfg
         text = "\n".join(p for p in (msg["title"], msg["message"]) if p)
         _post(f"https://api.telegram.org/bot{c.notify_telegram_token}/sendMessage",
               json={"chat_id": c.notify_telegram_chat, "text": text})
 
-    def _webhook(self, msg: dict) -> None:
-        # Discord rejects a body without "content" (HTTP 400); other receivers ignore it
-        text = "\n".join(p for p in (msg["title"], msg["message"]) if p)
-        _post(self.cfg.notify_webhook_url, json={**msg, "content": text})
+    def _webhook(self, msg: dict, ctx) -> None:
+        url = self.cfg.notify_webhook_url
+        if not _is_discord(url):
+            return _post(url, json=msg)
+        # Discord takes no free-form JSON (HTTP 400): send a card with a colored
+        # bar, the details one per line and a camera snapshot, like Bambuddy
+        ev = msg["event"]
+        name = re.sub(r"\.gcode$", "", ev.get("text") or "", flags=re.I)
+        embed = {"title": ev.get("title") or "KX-Bridge",
+                 "description": "\n".join([": ".join(p for p in (msg["printer"], name) if p)] + _details(ev)),
+                 "color": _DISCORD_COLORS.get(ev.get("kind"), 0x3498DB)}
+        jpeg = b"" if ev.get("kind") == "upload" else self._snapshot(ctx)
+        if not jpeg:
+            return _post(url, json={"embeds": [embed]})
+        embed["image"] = {"url": "attachment://snapshot.jpg"}
+        _post(url, data={"payload_json": json.dumps({"embeds": [embed]})},
+              files={"files[0]": ("snapshot.jpg", jpeg, "image/jpeg")})
+
+    @staticmethod
+    def _snapshot(ctx) -> bytes:
+        """The camera's latest frame through the bridge's own snapshot route (it
+        starts the camera when needed and waits up to 5 s); b"" without one."""
+        try:
+            r = requests.get(f"http://127.0.0.1:{ctx.bridge._args.port}/api/camera/snapshot", timeout=_TIMEOUT_S)
+            return r.content if r.ok and r.headers.get("Content-Type", "").startswith("image/") else b""
+        except requests.RequestException:
+            return b""
+
+    @staticmethod
+    def _grams(ctx, filename: str) -> float:
+        """The slicer's filament total from the stored G-code's tail, 0 when unknown."""
+        try:
+            with open((ctx.files.by_name(filename) or {}).get("path") or "", "rb") as f:
+                f.seek(0, 2)
+                f.seek(max(0, f.tell() - 65536))
+                m = _GRAMS.search(f.read())
+            return float(m.group(1)) if m else 0.0
+        except (OSError, ValueError):
+            return 0.0
 
     # ── settings integration ─────────────────────────────────────────────────
 
@@ -188,6 +254,5 @@ class NotifyPlugin(ServicePlugin):
             return ctx.error("No notification channel is enabled and fully configured", status=400)
         event = {"kind": "test", "ts": time.time(), "title": "Test notification",
                  "text": "KX-Bridge can reach you."}
-        result = await asyncio.get_running_loop().run_in_executor(
-            None, self._send, channels, ctx.state.get("printer_name", ""), event)
+        result = await asyncio.get_running_loop().run_in_executor(None, self._send, channels, ctx, event)
         return ctx.json({"result": result})

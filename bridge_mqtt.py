@@ -289,6 +289,8 @@ class MqttCallbacksMixin:
             return
         fname = (data or {}).get("filename") or self._state.get("filename", "")
         was_active = prev_g in ("printing", "paused")
+        # how long the job ran, prep included (unknown after a bridge restart mid-print)
+        took = {"duration": int(time.time() - self._job_started_at)} if self._job_started_at else {}
         if new_g == "printing" and prev_g != "paused":
             self._job_started_at = time.time()
             self._emit_event("start", "Print started", fname, file=fname)
@@ -298,11 +300,11 @@ class MqttCallbacksMixin:
             self._pause_reason = ("", 0)
             self._emit_event("pause", msg or "Paused", fname, file=fname, code=code or 0)
         elif kobra_state == "finished" and was_active:
-            self._emit_event("finish", "Print finished", fname, file=fname)
+            self._emit_event("finish", "Print finished", fname, file=fname, **took)
         elif kobra_state == "failed":
-            self._emit_event("fail", msg or "Print failed", fname, file=fname, code=code or 0)
+            self._emit_event("fail", msg or "Print failed", fname, file=fname, code=code or 0, **took)
         elif kobra_state in ("stoped", "canceled") and was_active:
-            self._emit_event("cancel", "Print cancelled", fname, file=fname)
+            self._emit_event("cancel", "Print cancelled", fname, file=fname, **took)
 
     def _on_skip(self, payload: dict):
         """skip/report-Callback (Part-Skip-Feature, v0.9.10).

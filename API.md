@@ -269,7 +269,7 @@ It only exists for printers where Home Assistant or `power_on_url` /
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/kx/events` | Recent print lifecycle events, newest first: `{result: [{id, ts, kind, title, text, file?, code?}], printer}`. `kind` is `start`, `pause`, `finish`, `fail`, `cancel` or `upload`. In memory, last 100, cleared on restart |
+| GET | `/kx/events` | Recent print lifecycle events, newest first: `{result: [{id, ts, kind, title, text, file?, code?, duration?}], printer}`. `kind` is `start`, `pause`, `finish`, `fail`, `cancel` or `upload`; `duration` (seconds since the start, prep included) is on finish, fail and cancel when the bridge saw the start. In memory, last 100, cleared on restart |
 | GET | `/kx/ui/{name}` | Serves theme assets (`style.css`, `app.js`, `lib/*.js|css`) of the active UI theme |
 | GET | `/` , `/printer{N}` | Serves the Web UI (index.html with CSS/JS inlined for embedded-webview compatibility, e.g. OrcaSlicer's device tab) |
 | GET | `/favicon.ico` | Favicon |

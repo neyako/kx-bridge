@@ -166,7 +166,6 @@ def test_webhook_payload_is_the_event_without_sent(bridge, notify):
         "printer": "Kobra X",
         "title": "Kobra X · Print finished",
         "message": "dragon.gcode",
-        "content": "Kobra X · Print finished\ndragon.gcode",
         "event": {"id": event["id"], "ts": event["ts"], "kind": "finish", "title": "Print finished",
                   "text": "dragon.gcode", "file": "dragon.gcode"},
     }
@@ -182,6 +181,33 @@ def test_message_body_adds_code_and_upload_colors(bridge, notify):
         _drain(notify)
     assert [c.kwargs["json"]["message"] for c in post.call_args_list] == [
         "dragon.gcode · 2 of 4 colors used", "dragon.gcode · Code 10203"]
+
+
+def test_discord_gets_a_card_with_the_details_and_a_snapshot(bridge, notify, tmp_path):
+    hook = "https://discord.com/api/webhooks/1/SECRET"
+    _configure(notify, notify_webhook_enabled=1, notify_webhook_url=hook)
+    gcode = tmp_path / "dragon.gcode"
+    gcode.write_bytes(b"G1 X1\n; total filament used [g] = 21.04\n")
+    bridge._store.save_file(file_id="d1", filename="dragon.gcode", data=gcode.read_bytes())
+    jpeg = MagicMock(ok=True, content=b"\xff\xd8jpeg", headers={"Content-Type": "image/jpeg"})
+    with patch("requests.post") as post, patch("requests.get", return_value=jpeg) as get:
+        _emit(bridge, "finish", file="dragon.gcode", duration=3270)
+        _drain(notify)
+    assert get.call_args.args == ("http://127.0.0.1:7125/api/camera/snapshot",)
+    assert post.call_args.args == (hook,)
+    assert json.loads(post.call_args.kwargs["data"]["payload_json"]) == {"embeds": [{
+        "title": "Print finished", "color": 0x2ECC71, "image": {"url": "attachment://snapshot.jpg"},
+        "description": "Kobra X: dragon\nTime: 54m\nFilament: 21.0g"}]}
+    assert post.call_args.kwargs["files"] == {"files[0]": ("snapshot.jpg", b"\xff\xd8jpeg", "image/jpeg")}
+
+
+def test_discord_card_without_a_camera_is_plain_json(bridge, notify):
+    _configure(notify, notify_webhook_enabled=1, notify_webhook_url="https://discord.com/api/webhooks/1/SECRET")
+    with patch("requests.post") as post, patch("requests.get", side_effect=requests.ConnectionError()):
+        _emit(bridge, "fail", "Filament runout", "dragon.gcode", code=10203)
+        _drain(notify)
+    assert post.call_args.kwargs["json"] == {"embeds": [{
+        "title": "Filament runout", "color": 0xE74C3C, "description": "Kobra X: dragon\nCode 10203"}]}
 
 
 # ── delivery behaviour ──────────────────────────────────────────────────────
