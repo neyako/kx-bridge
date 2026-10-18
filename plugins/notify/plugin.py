@@ -37,9 +37,7 @@ _NTFY_TAGS = {"finish": "white_check_mark", "fail": "x", "pause": "warning",
 _NTFY_HIGH_PRIORITY = ("fail", "pause")
 
 
-# Discord embed bar per event kind (Bambuddy-style cards)
-_DISCORD_COLORS = {"finish": 0x2ECC71, "fail": 0xE74C3C, "pause": 0xF39C12,
-                   "start": 0x3498DB, "cancel": 0x95A5A6, "upload": 0x9B59B6}
+_DISCORD_BLUE = 0x3498DB  # one bar color for every card: tells KX-Bridge apart from other services
 _GRAMS = re.compile(rb";\s*total filament used \[g\]\s*=\s*([0-9.]+)")
 
 
@@ -178,13 +176,13 @@ class NotifyPlugin(ServicePlugin):
         url = self.cfg.notify_webhook_url
         if not _is_discord(url):
             return _post(url, json=msg)
-        # Discord takes no free-form JSON (HTTP 400): send a card with a colored
-        # bar, the details one per line and a camera snapshot, like Bambuddy
+        # Discord takes no free-form JSON (HTTP 400): send a card with the
+        # details one per line and a camera snapshot, like Bambuddy
         ev = msg["event"]
         name = re.sub(r"\.gcode$", "", ev.get("text") or "", flags=re.I)
         embed = {"title": ev.get("title") or "KX-Bridge",
                  "description": "\n".join([": ".join(p for p in (msg["printer"], name) if p)] + _details(ev)),
-                 "color": _DISCORD_COLORS.get(ev.get("kind"), 0x3498DB)}
+                 "color": _DISCORD_BLUE}
         jpeg = b"" if ev.get("kind") == "upload" else self._snapshot(ctx)
         if not jpeg:
             return _post(url, json={"embeds": [embed]})
@@ -239,6 +237,7 @@ class NotifyPlugin(ServicePlugin):
             field("on_start", "bool", 0),
             field("on_cancel", "bool", 0),
             field("on_upload", "bool", 0),
+            field("on_first_layer", "bool", 1),
         ]
 
     # ── routes ───────────────────────────────────────────────────────────────

@@ -530,7 +530,7 @@
   }
 
   // ── notifications (bell) ─────────────────────────────────────────────────
-  var EV = {start: ['play', 'o'], finish: ['check', 'o'], fail: ['x', 'e'], pause: ['pause', 'w'], cancel: ['stop', ''], upload: ['upload', '']};
+  var EV = {start: ['play', 'o'], finish: ['check', 'o'], fail: ['x', 'e'], pause: ['pause', 'w'], cancel: ['stop', ''], upload: ['upload', ''], first_layer: ['layers', 'o']};
   function loadEvents() {
     var cur = currentPrinter(), multi = printers.length > 1;
     var srcs = [{url: '', name: cur ? cur.name : ''}];
@@ -1132,7 +1132,8 @@
   // the edits merged in: the endpoint resets fields that are missing.
   var SET = {orig: null, edit: {}};
   var NOTIFY_EVENTS = [['notify_on_finish', 'Finished'], ['notify_on_fail', 'Failed'], ['notify_on_pause', 'Paused, runout'],
-                       ['notify_on_start', 'Started'], ['notify_on_upload', 'Upload done'], ['notify_on_cancel', 'Cancelled']];
+                       ['notify_on_start', 'Started'], ['notify_on_first_layer', 'First layer done'], ['notify_on_cancel', 'Cancelled'],
+                       ['notify_on_upload', 'Upload done']];
   function sv(k) { return SET.edit.hasOwnProperty(k) ? SET.edit[k] : (SET.orig || {})[k]; }
   // /api/settings sends a saved secret as this mask and keeps the stored value when the
   // mask comes back; show it as an empty field, 8 dots look like the secret was replaced

@@ -96,3 +96,14 @@ async def test_a_reason_reported_after_the_state_completes_its_event(client):
     _report(bridge, "paused", msg="Filament runout", code=10203)
     events = (await (await c.get("/kx/events")).json())["result"]
     assert [(e["kind"], e["title"], e["code"]) for e in events] == [("pause", "Filament runout", 10203)]
+
+
+@pytest.mark.asyncio
+async def test_first_layer_is_announced_once_when_layer_two_starts(client):
+    c, bridge = client
+    for n in (1, 1, 2, 3):
+        _report(bridge, "printing", data={"filename": "dragon.gcode", "curr_layer": n})
+    bridge._state["curr_layer"] = 0  # as after a bridge restart mid-print
+    _report(bridge, "printing", data={"filename": "dragon.gcode", "curr_layer": 57})
+    events = (await (await c.get("/kx/events")).json())["result"]
+    assert [(e["kind"], e["file"]) for e in events if e["kind"] == "first_layer"] == [("first_layer", "dragon.gcode")]

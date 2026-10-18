@@ -149,7 +149,7 @@ class MqttCallbacksMixin:
         if "remain_time" in d:
             self._state["remain_time"] = int(d["remain_time"]) * 60
         if "curr_layer" in d:
-            self._state["curr_layer"] = d["curr_layer"]
+            self._set_layer(d["curr_layer"])
         if "total_layers" in d:
             self._state["total_layers"] = d["total_layers"]
         if "taskid" in d:
@@ -212,7 +212,7 @@ class MqttCallbacksMixin:
             if "remain_time" in project:
                 self._state["remain_time"] = int(project["remain_time"]) * 60
             if "curr_layer" in project:
-                self._state["curr_layer"] = project["curr_layer"]
+                self._set_layer(project["curr_layer"])
             if "total_layers" in project:
                 self._state["total_layers"] = project["total_layers"]
         t = d.get("temp") or {}
@@ -252,6 +252,21 @@ class MqttCallbacksMixin:
         if KOBRA_TO_KLIPPER_STATE.get(kobra_state) == "printing":
             return "printing"
         return kobra_state
+
+    def _set_layer(self, layer) -> None:
+        """Sets curr_layer (1-based) and announces the first layer once the printer
+        moves past it, so a camera snapshot shows it while the print can still be
+        stopped. Only from layer 1: after a bridge restart mid-print it stays quiet."""
+        with self._event_lock:  # print/report and info/report both set it: announce once
+            prev = self._state.get("curr_layer")
+            self._state["curr_layer"] = layer
+            try:
+                done = prev == 1 and int(layer) >= 2
+            except (TypeError, ValueError):
+                done = False
+            if done:
+                fname = self._state.get("filename", "")
+                self._emit_event("first_layer", "First layer done", fname, file=fname)
 
     def _note_print_state(self, kobra_state: str, data: dict, code=0, msg: str = ""):
         """Turn print-state transitions from print/report or info/report into

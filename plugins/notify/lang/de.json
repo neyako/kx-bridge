@@ -13,5 +13,6 @@
   "settings_notify_on_pause": "Bei Pause benachrichtigen",
   "settings_notify_on_start": "Bei Start benachrichtigen",
   "settings_notify_on_cancel": "Bei Abbruch benachrichtigen",
-  "settings_notify_on_upload": "Bei Upload benachrichtigen"
+  "settings_notify_on_upload": "Bei Upload benachrichtigen",
+  "settings_notify_on_first_layer": "Benachrichtigen, wenn die erste Schicht fertig ist"
 }

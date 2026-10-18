@@ -13,5 +13,6 @@
   "settings_notify_on_pause": "Notify on pause",
   "settings_notify_on_start": "Notify on start",
   "settings_notify_on_cancel": "Notify on cancel",
-  "settings_notify_on_upload": "Notify on upload"
+  "settings_notify_on_upload": "Notify on upload",
+  "settings_notify_on_first_layer": "Notify when the first layer is done"
 }

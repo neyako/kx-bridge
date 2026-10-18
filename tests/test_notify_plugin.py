@@ -196,7 +196,7 @@ def test_discord_gets_a_card_with_the_details_and_a_snapshot(bridge, notify, tmp
     assert get.call_args.args == ("http://127.0.0.1:7125/api/camera/snapshot",)
     assert post.call_args.args == (hook,)
     assert json.loads(post.call_args.kwargs["data"]["payload_json"]) == {"embeds": [{
-        "title": "Print finished", "color": 0x2ECC71, "image": {"url": "attachment://snapshot.jpg"},
+        "title": "Print finished", "color": 0x3498DB, "image": {"url": "attachment://snapshot.jpg"},
         "description": "Kobra X: dragon\nTime: 54m\nFilament: 21.0g"}]}
     assert post.call_args.kwargs["files"] == {"files[0]": ("snapshot.jpg", b"\xff\xd8jpeg", "image/jpeg")}
 
@@ -207,7 +207,7 @@ def test_discord_card_without_a_camera_is_plain_json(bridge, notify):
         _emit(bridge, "fail", "Filament runout", "dragon.gcode", code=10203)
         _drain(notify)
     assert post.call_args.kwargs["json"] == {"embeds": [{
-        "title": "Filament runout", "color": 0xE74C3C, "description": "Kobra X: dragon\nCode 10203"}]}
+        "title": "Filament runout", "color": 0x3498DB, "description": "Kobra X: dragon\nCode 10203"}]}
 
 
 # ── delivery behaviour ──────────────────────────────────────────────────────

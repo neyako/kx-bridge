@@ -169,14 +169,16 @@ bridge itself, so they arrive with no browser open:
 - **Telegram** — your bot's token and the chat ID to message.
 - **Webhook** — a URL that receives a JSON POST (Home Assistant, n8n, …) with
   `title`, `message` and the raw `event`. A Discord webhook URL gets a card
-  instead: colored by event, the file, time taken, filament used (finished
+  instead (always a blue bar): the file, time taken, filament used (finished
   prints) and a camera snapshot.
 
 Tokens and the webhook URL are not shown again once saved: the field says
 **Saved, type to replace**.
 
-Choose the events: finished, failed and paused/runout are on by default;
-started, upload done and cancelled are optional. Save, then **Send test
+Choose the events: finished, failed, paused/runout and first layer done are
+on by default; started, upload done and cancelled are optional. First layer
+done fires when the printer starts layer 2, so the Discord snapshot shows the
+first layer while the print can still be stopped. Save, then **Send test
 notification**. The bell shows for each event which channels it reached.
 
 ---
